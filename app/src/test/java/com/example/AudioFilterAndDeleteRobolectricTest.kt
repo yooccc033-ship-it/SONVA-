@@ -27,6 +27,7 @@ import com.example.data.model.AudioTrack
 import com.example.data.model.BackgroundSettings
 import com.example.data.model.CacheStorageStats
 import com.example.data.model.HiddenVaultLockState
+import com.example.data.model.LibraryPreparationState
 import com.example.data.model.PlaybackSnapshot
 import com.example.data.model.SonvaThemeMode
 import com.example.data.model.TrackSortOrder
@@ -37,6 +38,7 @@ import com.example.ui.screens.BackupAboutSettingsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryStorageSettingsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.WelcomeScreen
 import com.example.ui.theme.SonvaTheme
 import com.example.ui.viewmodel.SonvaLibraryViewModel
 import kotlinx.coroutines.flow.first
@@ -354,6 +356,15 @@ class AudioFilterAndDeleteRobolectricTest {
               onImportBackupJson = { true },
               onBack = {},
             )
+            4 -> WelcomeScreen(
+              initialLanguage = language,
+              initialName = "محمود",
+              initialAccentArgb = accentArgb,
+              prepState = LibraryPreparationState(),
+              onLanguagePreviewChange = {},
+              onAccentPreviewChange = {},
+              onComplete = { _, _, _ -> },
+            )
           }
         }
       }
@@ -396,5 +407,12 @@ class AudioFilterAndDeleteRobolectricTest {
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("settings_about_dialog").assertIsDisplayed()
     capture("turn4_about_dialog_ar.png")
+
+    // 7. Welcome screen language buttons & favorite color card (shared concave glossy style)
+    screenIndex = 4
+    composeRule.onNodeWithTag("welcome_colors_card").performScrollTo().assertIsDisplayed()
+    capture("turn4_welcome_colors_dark_teal.png")
+    composeRule.onNodeWithTag("welcome_next_button").performScrollTo().assertIsDisplayed()
+    capture("turn5_welcome_continue_dark_teal.png")
   }
 }

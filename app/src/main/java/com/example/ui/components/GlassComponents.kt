@@ -114,6 +114,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -388,106 +389,12 @@ fun SonvaConcavePlayPauseButton(
     contentAlignment = Alignment.Center,
   ) {
     Canvas(modifier = Modifier.matchParentSize()) {
-      val radius = this.size.minDimension / 2f
-      val center = Offset(this.size.width / 2f, this.size.height / 2f)
-      val cx = center.x
-      val cy = center.y
-
-      val bezelWidth = radius * 0.135f
-      val dishRadius = (radius - bezelWidth).coerceAtLeast(1f)
-      val chamferStroke = (radius * 0.014f).coerceAtLeast(0.75.dp.toPx())
-
-      // 1. الحلقة الخارجية باللون المتغير الغامق (Darkened Dynamic Accent Bezel)
-      val bezelTopLeft = lerp(accent, Color.Black, 0.48f)
-      val bezelMid = lerp(accent, Color.Black, 0.60f)
-      val bezelBottomRight = lerp(accent, Color.Black, 0.44f)
-      drawCircle(
-        radius = radius,
-        center = center,
-        brush = Brush.linearGradient(
-          colorStops = arrayOf(
-            0.00f to bezelTopLeft,
-            0.52f to bezelMid,
-            1.00f to bezelBottomRight,
-          ),
-          start = Offset(cx - radius, cy - radius),
-          end = Offset(cx + radius, cy + radius),
-        ),
-      )
-
-      // 2. التدرج الرئيسي المقعّر للقرص الداخلي (Concave Dish Base)
-      val topLeftSlope = lerp(accent, Color.Black, lerp(0.46f, 0.58f, pressProgress))
-      val bowlMid = lerp(accent, Color.Black, lerp(0.22f, 0.32f, pressProgress))
-      val bottomRightSlope = lerp(accent, Color.White, lerp(0.14f, 0.07f, pressProgress))
-      drawCircle(
-        radius = dishRadius,
-        center = center,
-        brush = Brush.linearGradient(
-          colorStops = arrayOf(
-            0.00f to topLeftSlope,
-            0.48f to bowlMid,
-            0.82f to accent,
-            1.00f to bottomRightSlope,
-          ),
-          start = Offset(cx - dishRadius, cy - dishRadius),
-          end = Offset(cx + dishRadius, cy + dishRadius),
-        ),
-      )
-
-      // 3. تدرج الظل الشعاعي الداخلي (أعلى اليسار لإبراز العمق المقعّر)
-      drawCircle(
-        radius = dishRadius,
-        center = center,
-        brush = Brush.radialGradient(
-          colorStops = arrayOf(
-            0.00f to Color.Transparent,
-            0.50f to Color.Transparent,
-            0.82f to Color.Black.copy(alpha = innerShadowAlpha * 0.52f),
-            1.00f to Color.Black.copy(alpha = innerShadowAlpha),
-          ),
-          center = Offset(cx + dishRadius * 0.24f, cy + dishRadius * 0.24f),
-          radius = dishRadius * 1.14f,
-        ),
-      )
-
-      // 4. تدرج الانعكاس الضوئي المنتشر (أسفل اليمين)
-      drawCircle(
-        radius = dishRadius,
-        center = center,
-        brush = Brush.radialGradient(
-          colorStops = arrayOf(
-            0.00f to lerp(accent, Color.White, 0.32f).copy(alpha = bounceLightAlpha),
-            0.60f to lerp(accent, Color.White, 0.18f).copy(alpha = bounceLightAlpha * 0.35f),
-            1.00f to Color.Transparent,
-          ),
-          center = Offset(cx + dishRadius * 0.38f, cy + dishRadius * 0.38f),
-          radius = dishRadius * 0.90f,
-        ),
-      )
-
-      // 5. الحافة اللامعة الفاصلة (Chamfer Highlight)
-      drawCircle(
-        radius = dishRadius,
-        center = center,
-        brush = Brush.linearGradient(
-          colorStops = arrayOf(
-            0.00f to Color.White.copy(alpha = lerp(0.52f, 0.32f, pressProgress)),
-            0.35f to lerp(accent, Color.White, 0.38f).copy(alpha = 0.28f),
-            0.70f to Color.Black.copy(alpha = 0.35f),
-            1.00f to lerp(accent, Color.White, 0.20f).copy(alpha = 0.14f),
-          ),
-          start = Offset(cx - dishRadius, cy - dishRadius),
-          end = Offset(cx + dishRadius, cy + dishRadius),
-        ),
-        style = Stroke(width = chamferStroke),
-      )
-
-      // 6. طبقة الحبيبات الدقيقة (Grain Overlay) لإعطاء الملمس المطفي الواقعي
-      drawCircle(
-        radius = radius,
-        center = center,
-        brush = ShaderBrush(grainShader),
-        blendMode = BlendMode.Overlay,
+      drawSonvaConcaveAccentCircle(
+        accent = accent,
+        grainShader = grainShader,
+        pressProgress = pressProgress,
+        innerShadowAlpha = innerShadowAlpha,
+        bounceLightAlpha = bounceLightAlpha,
       )
     }
 
@@ -507,6 +414,117 @@ fun SonvaConcavePlayPauseButton(
       )
     }
   }
+}
+
+private fun DrawScope.drawSonvaConcaveAccentCircle(
+  accent: Color,
+  grainShader: Shader,
+  pressProgress: Float = 0f,
+  innerShadowAlpha: Float = 0.58f,
+  bounceLightAlpha: Float = 0.24f,
+) {
+  val radius = this.size.minDimension / 2f
+  if (radius <= 0f) return
+  val center = Offset(this.size.width / 2f, this.size.height / 2f)
+  val cx = center.x
+  val cy = center.y
+
+  val bezelWidth = radius * 0.135f
+  val dishRadius = (radius - bezelWidth).coerceAtLeast(1f)
+  val chamferStroke = (radius * 0.014f).coerceAtLeast(0.75.dp.toPx())
+
+  // 1. الحلقة الخارجية باللون المتغير الغامق (Darkened Dynamic Accent Bezel)
+  val bezelTopLeft = lerp(accent, Color.Black, 0.48f)
+  val bezelMid = lerp(accent, Color.Black, 0.60f)
+  val bezelBottomRight = lerp(accent, Color.Black, 0.44f)
+  drawCircle(
+    radius = radius,
+    center = center,
+    brush = Brush.linearGradient(
+      colorStops = arrayOf(
+        0.00f to bezelTopLeft,
+        0.52f to bezelMid,
+        1.00f to bezelBottomRight,
+      ),
+      start = Offset(cx - radius, cy - radius),
+      end = Offset(cx + radius, cy + radius),
+    ),
+  )
+
+  // 2. التدرج الرئيسي المقعّر للقرص الداخلي (Concave Dish Base)
+  val topLeftSlope = lerp(accent, Color.Black, lerp(0.46f, 0.58f, pressProgress))
+  val bowlMid = lerp(accent, Color.Black, lerp(0.22f, 0.32f, pressProgress))
+  val bottomRightSlope = lerp(accent, Color.White, lerp(0.14f, 0.07f, pressProgress))
+  drawCircle(
+    radius = dishRadius,
+    center = center,
+    brush = Brush.linearGradient(
+      colorStops = arrayOf(
+        0.00f to topLeftSlope,
+        0.48f to bowlMid,
+        0.82f to accent,
+        1.00f to bottomRightSlope,
+      ),
+      start = Offset(cx - dishRadius, cy - dishRadius),
+      end = Offset(cx + dishRadius, cy + dishRadius),
+    ),
+  )
+
+  // 3. تدرج الظل الشعاعي الداخلي (أعلى اليسار لإبراز العمق المقعّر)
+  drawCircle(
+    radius = dishRadius,
+    center = center,
+    brush = Brush.radialGradient(
+      colorStops = arrayOf(
+        0.00f to Color.Transparent,
+        0.50f to Color.Transparent,
+        0.82f to Color.Black.copy(alpha = innerShadowAlpha * 0.52f),
+        1.00f to Color.Black.copy(alpha = innerShadowAlpha),
+      ),
+      center = Offset(cx + dishRadius * 0.24f, cy + dishRadius * 0.24f),
+      radius = dishRadius * 1.14f,
+    ),
+  )
+
+  // 4. تدرج الانعكاس الضوئي المنتشر (أسفل اليمين)
+  drawCircle(
+    radius = dishRadius,
+    center = center,
+    brush = Brush.radialGradient(
+      colorStops = arrayOf(
+        0.00f to lerp(accent, Color.White, 0.32f).copy(alpha = bounceLightAlpha),
+        0.60f to lerp(accent, Color.White, 0.18f).copy(alpha = bounceLightAlpha * 0.35f),
+        1.00f to Color.Transparent,
+      ),
+      center = Offset(cx + dishRadius * 0.38f, cy + dishRadius * 0.38f),
+      radius = dishRadius * 0.90f,
+    ),
+  )
+
+  // 5. الحافة اللامعة الفاصلة (Chamfer Highlight)
+  drawCircle(
+    radius = dishRadius,
+    center = center,
+    brush = Brush.linearGradient(
+      colorStops = arrayOf(
+        0.00f to Color.White.copy(alpha = lerp(0.52f, 0.32f, pressProgress)),
+        0.35f to lerp(accent, Color.White, 0.38f).copy(alpha = 0.28f),
+        0.70f to Color.Black.copy(alpha = 0.35f),
+        1.00f to lerp(accent, Color.White, 0.20f).copy(alpha = 0.14f),
+      ),
+      start = Offset(cx - dishRadius, cy - dishRadius),
+      end = Offset(cx + dishRadius, cy + dishRadius),
+    ),
+    style = Stroke(width = chamferStroke),
+  )
+
+  // 6. طبقة الحبيبات الدقيقة (Grain Overlay) لإعطاء الملمس المطفي الواقعي
+  drawCircle(
+    radius = radius,
+    center = center,
+    brush = ShaderBrush(grainShader),
+    blendMode = BlendMode.Overlay,
+  )
 }
 
 /**
@@ -713,7 +731,8 @@ fun AccentSwatchRow(
       32.dp
     }
     val scrollGap = 8.dp
-    val defaultRingColor = ringBorderColor ?: Color.White.copy(alpha = 0.28f)
+    val defaultRingColor = ringBorderColor ?: Color.White.copy(alpha = 0.18f)
+    val grainShader = remember { createGrainImageShader(sizePx = 128, alpha = 14) }
 
     Row(
       modifier = Modifier
@@ -728,17 +747,29 @@ fun AccentSwatchRow(
       },
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      colors.forEach { color ->
-        val argb = color.toArgb().toLong() and 0xFFFFFFFFL
+      colors.forEach { swatchColor ->
+        val argb = swatchColor.toArgb().toLong() and 0xFFFFFFFFL
         val selected = (argb and 0xFFFFFFFFL) == (selectedAccentArgb and 0xFFFFFFFFL)
-        val checkTint = if (color.luminance() > 0.52f) Color(0xFF0F172A) else Color.White
-        val tagId = if (useSignedIntTag) color.toArgb().toString() else argb.toString()
+        val checkTint = rememberSonvaConcaveAccentContentTint(swatchColor)
+        val tagId = if (useSignedIntTag) swatchColor.toArgb().toString() else argb.toString()
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressProgress by animateFloatAsState(
+          targetValue = if (isPressed) 1f else 0f,
+          animationSpec = tween(durationMillis = 110),
+          label = "accent_swatch_press_progress",
+        )
+        val pressScale = lerp(1f, 0.94f, pressProgress)
+        val innerShadowAlpha = lerp(0.58f, 0.72f, pressProgress)
+        val bounceLightAlpha = lerp(0.24f, 0.14f, pressProgress)
 
         Box(
           modifier = Modifier
             .width(slotWidth)
             .height(48.dp)
             .clickable(
+              interactionSource = interactionSource,
+              indication = LocalIndication.current,
               role = Role.RadioButton,
               onClick = { onSelectAccent(argb) },
             )
@@ -748,28 +779,67 @@ fun AccentSwatchRow(
           Box(
             modifier = Modifier
               .size(if (selected) selectedCircle else unselectedCircle)
+              .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+              }
+              .drawBehind {
+                val r = this.size.minDimension / 2f
+                if (r > 0f) {
+                  val cx = this.size.width / 2f
+                  val cy = this.size.height / 2f
+                  drawIntoCanvas { canvas ->
+                    val shadowPaint = Paint().apply {
+                      color = (if (selected) swatchColor else Color.Black).copy(
+                        alpha = if (selected) lerp(0.45f, 0.28f, pressProgress) else lerp(0.52f, 0.34f, pressProgress),
+                      )
+                      asFrameworkPaint().maskFilter = BlurMaskFilter(
+                        (r * if (selected) 0.26f else lerp(0.16f, 0.08f, pressProgress)).coerceAtLeast(0.5f),
+                        BlurMaskFilter.Blur.NORMAL,
+                      )
+                    }
+                    val shadowOffset = if (selected) 0f else r * lerp(0.075f, 0.03f, pressProgress)
+                    canvas.drawCircle(
+                      center = Offset(cx + shadowOffset, cy + shadowOffset),
+                      radius = r * (if (selected) 1.02f else 0.98f),
+                      paint = shadowPaint,
+                    )
+                  }
+                }
+              }
+              .clip(CircleShape)
               .then(
                 if (selected) {
-                  Modifier.shadow(10.dp, CircleShape, ambientColor = color, spotColor = color)
+                  Modifier.border(
+                    width = 1.5.dp,
+                    color = checkTint.copy(alpha = 0.82f),
+                    shape = CircleShape,
+                  )
                 } else {
-                  Modifier
+                  Modifier.border(
+                    width = 0.75.dp,
+                    color = defaultRingColor,
+                    shape = CircleShape,
+                  )
                 }
-              )
-              .clip(CircleShape)
-              .background(color)
-              .border(
-                width = if (selected) 2.5.dp else 1.dp,
-                color = if (selected) checkTint else defaultRingColor,
-                shape = CircleShape,
               ),
             contentAlignment = Alignment.Center,
           ) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+              drawSonvaConcaveAccentCircle(
+                accent = swatchColor,
+                grainShader = grainShader,
+                pressProgress = pressProgress,
+                innerShadowAlpha = innerShadowAlpha,
+                bounceLightAlpha = bounceLightAlpha,
+              )
+            }
             if (selected) {
               Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
                 tint = checkTint,
-                modifier = Modifier.size((selectedCircle.value * 0.48f).dp),
+                modifier = Modifier.size((selectedCircle.value * 0.46f).dp),
               )
             }
           }

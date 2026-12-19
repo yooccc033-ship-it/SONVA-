@@ -1,9 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,8 +42,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SentimentSatisfiedAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -55,21 +59,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.example.R
 import com.example.data.model.AppLanguage
 import com.example.data.model.LibraryPreparationState
 import com.example.ui.components.AccentSwatchRow
 import com.example.ui.components.GlassCard
 import com.example.ui.components.SonvaActionPillShape
+import com.example.ui.components.rememberSonvaConcaveAccentContentTint
+import com.example.ui.components.sonvaActionPillFill
+import com.example.ui.components.sonvaConcaveAccentPill
 import com.example.ui.i18n.LocalSonvaStrings
 import com.example.ui.theme.LocalSonvaGlass
 
@@ -469,28 +481,57 @@ private fun WelcomeSetupContent(
       leadingIcon = Icons.Rounded.Language,
       accent = accent,
     ) {
+      val selectedContentTint = rememberSonvaConcaveAccentContentTint(accent)
+      val unselectedPillFill = sonvaActionPillFill(glass)
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         AppLanguage.entries.forEach { lang ->
           val isSelected = selectedLang == lang
+          val langInteraction = remember { MutableInteractionSource() }
+          val isPressed by langInteraction.collectIsPressedAsState()
+          val pressProgress by animateFloatAsState(
+            targetValue = if (isPressed) 1f else 0f,
+            animationSpec = tween(durationMillis = 110),
+            label = "welcome_lang_press_progress",
+          )
+          val pressScale = lerp(1f, 0.96f, pressProgress)
           Surface(
             shape = SonvaActionPillShape,
-            color = if (isSelected) accent.copy(alpha = 0.22f) else glass.pillFill,
-            border = BorderStroke(
-              width = if (isSelected) 1.5.dp else 1.dp,
-              color = if (isSelected) accent else glass.cardBorder,
-            ),
-            onClick = { onSelectLanguage(lang) },
+            color = if (isSelected) Color.Transparent else unselectedPillFill,
+            border = if (isSelected) null else BorderStroke(1.dp, glass.cardBorder),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
               .weight(1f)
               .height(48.dp)
+              .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+              }
+              .clip(SonvaActionPillShape)
+              .clickable(
+                interactionSource = langInteraction,
+                indication = LocalIndication.current,
+                role = Role.RadioButton,
+                onClick = { onSelectLanguage(lang) },
+              )
+              .semantics {
+                this.selected = isSelected
+              }
               .testTag("welcome_lang_${lang.code}"),
           ) {
             Row(
               modifier = Modifier
                 .fillMaxSize()
+                .then(
+                  if (isSelected) {
+                    Modifier.sonvaConcaveAccentPill(shape = SonvaActionPillShape, accent = accent)
+                  } else {
+                    Modifier
+                  }
+                )
                 .padding(horizontal = 10.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.Center,
@@ -499,26 +540,18 @@ private fun WelcomeSetupContent(
                 text = lang.displayLabel,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = glass.textPrimary,
+                color = if (isSelected) selectedContentTint else glass.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
               if (isSelected) {
-                Spacer(Modifier.width(8.dp))
-                Box(
-                  modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(accent),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(14.dp),
-                  )
-                }
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                  imageVector = Icons.Rounded.Check,
+                  contentDescription = null,
+                  tint = selectedContentTint,
+                  modifier = Modifier.size(16.dp),
+                )
               }
             }
           }
@@ -593,31 +626,55 @@ private fun WelcomeSetupContent(
 
   Spacer(Modifier.height(16.dp))
 
-  // Final CTA: Continue to Sonva
-  Button(
-    onClick = onContinue,
-    shape = RoundedCornerShape(50),
-    colors = ButtonDefaults.buttonColors(
-      containerColor = accent,
-      contentColor = MaterialTheme.colorScheme.onPrimary,
-    ),
+  // Final CTA: Continue to Sonva — Concave glossy pill matching MiniPlayer Play/Pause
+  val continueContentTint = rememberSonvaConcaveAccentContentTint(accent)
+  val continueInteraction = remember { MutableInteractionSource() }
+  val isContinuePressed by continueInteraction.collectIsPressedAsState()
+  val continuePressProgress by animateFloatAsState(
+    targetValue = if (isContinuePressed) 1f else 0f,
+    animationSpec = tween(durationMillis = 110),
+    label = "welcome_continue_press_progress",
+  )
+  val continueScale = lerp(1f, 0.97f, continuePressProgress)
+  val continueShape = RoundedCornerShape(50)
+
+  Box(
     modifier = Modifier
       .fillMaxWidth()
       .height(52.dp)
-      .shadow(14.dp, RoundedCornerShape(50), ambientColor = accent, spotColor = accent)
+      .graphicsLayer {
+        scaleX = continueScale
+        scaleY = continueScale
+      }
+      .shadow(14.dp, continueShape, ambientColor = accent, spotColor = accent)
+      .sonvaConcaveAccentPill(shape = continueShape, accent = accent)
+      .clickable(
+        interactionSource = continueInteraction,
+        indication = LocalIndication.current,
+        role = Role.Button,
+        onClick = onContinue,
+      )
       .testTag("welcome_next_button"),
+    contentAlignment = Alignment.Center,
   ) {
-    Text(
-      text = strings.welcomeContinueBtn,
-      style = MaterialTheme.typography.titleMedium,
-      fontWeight = FontWeight.Bold,
-    )
-    Spacer(Modifier.width(8.dp))
-    Icon(
-      imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-      contentDescription = null,
-      modifier = Modifier.size(20.dp),
-    )
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+    ) {
+      Text(
+        text = strings.welcomeContinueBtn,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = continueContentTint,
+      )
+      Spacer(Modifier.width(8.dp))
+      Icon(
+        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+        contentDescription = null,
+        tint = continueContentTint,
+        modifier = Modifier.size(20.dp),
+      )
+    }
   }
 }
 
