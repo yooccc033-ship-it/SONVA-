@@ -34,6 +34,7 @@ import com.example.data.model.TrackSortOrder
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.ui.components.AppBackgroundLayer
 import com.example.ui.screens.AppearanceLanguageSettingsScreen
+import com.example.ui.screens.BackgroundEditorScreen
 import com.example.ui.screens.BackupAboutSettingsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryStorageSettingsScreen
@@ -414,5 +415,57 @@ class AudioFilterAndDeleteRobolectricTest {
     capture("turn4_welcome_colors_dark_teal.png")
     composeRule.onNodeWithTag("welcome_next_button").performScrollTo().assertIsDisplayed()
     capture("turn5_welcome_continue_dark_teal.png")
+  }
+
+  @Test
+  fun `render background editor live reflection on frame and full page backdrop`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val wallpaperFile = createSampleWallpaperFile(context)
+
+    var themeMode by mutableStateOf(SonvaThemeMode.COLORFUL)
+    var bgSettings by mutableStateOf(BackgroundSettings(imagePath = null, opacity = 0.28f, blur = 0f))
+    var rootViewRef: View? = null
+
+    composeRule.setContent {
+      rootViewRef = LocalView.current
+      SonvaTheme(
+        themeMode = themeMode,
+        accentColorArgb = 0xFFFF9D2EL,
+        language = AppLanguage.AR,
+      ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+          AppBackgroundLayer(
+            backgroundSettings = bgSettings,
+            themeMode = themeMode,
+          )
+          BackgroundEditorScreen(
+            settings = bgSettings,
+            onSave = { _, _, _, _, _ -> },
+            onResetDefault = {},
+            onBack = {},
+            themeMode = themeMode,
+          )
+        }
+      }
+    }
+
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("bg_live_page_backdrop").assertIsDisplayed()
+    captureView(checkNotNull(rootViewRef), "turn6_bg_editor_default_colorful.png")
+
+    bgSettings = BackgroundSettings(imagePath = wallpaperFile.absolutePath, opacity = 0.28f, blur = 0f)
+    composeRule.waitForIdle()
+    // Allow IO coroutine bitmap decode to finish cleanly
+    Thread.sleep(150)
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("bg_live_page_backdrop").assertIsDisplayed()
+    composeRule.onNodeWithTag("bg_preview_image", useUnmergedTree = true).assertIsDisplayed()
+    captureView(checkNotNull(rootViewRef), "turn6_bg_editor_custom_colorful.png")
+
+    themeMode = SonvaThemeMode.DARK
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("bg_live_page_backdrop").assertIsDisplayed()
+    composeRule.onNodeWithTag("bg_preview_image", useUnmergedTree = true).assertIsDisplayed()
+    captureView(checkNotNull(rootViewRef), "turn6_bg_editor_dark_with_custom.png")
   }
 }

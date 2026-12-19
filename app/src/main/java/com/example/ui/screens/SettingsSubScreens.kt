@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -88,6 +89,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.R
 import com.example.data.model.BackgroundSettings
 import com.example.data.model.NotificationSettings
 import com.example.data.model.NotificationToneOption
@@ -273,7 +275,7 @@ fun BackgroundEditorScreen(
 
   val context = LocalContext.current
   var pickedUri by remember { mutableStateOf<Uri?>(null) }
-  var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+  var previewBitmapEntry by remember { mutableStateOf<Pair<Any, ImageBitmap>?>(null) }
   var keepExisting by remember(settings.imagePath) { mutableStateOf(settings.imagePath != null) }
   var opacity by remember(settings.opacity) { mutableFloatStateOf(settings.opacity) }
   var blur by remember(settings.blur) { mutableFloatStateOf(settings.blur) }
@@ -293,54 +295,110 @@ fun BackgroundEditorScreen(
       settings.imagePath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
     } else null
   }
-  val hasCustomImage = pickedUri != null || existingFile != null
+  val activeImageModel: Any? = pickedUri ?: existingFile
+  val hasCustomImage = activeImageModel != null
+  val showDefaultColorfulBackdrop = !hasCustomImage && themeMode == SonvaThemeMode.COLORFUL
 
-  LaunchedEffect(pickedUri, existingFile) {
-    previewBitmap = withContext(Dispatchers.IO) {
-      val decodeFromUri: (Uri) -> ImageBitmap? = { uri ->
-        runCatching {
+  LaunchedEffect(activeImageModel) {
+    val model = activeImageModel
+    if (model == null) {
+      previewBitmapEntry = null
+      return@LaunchedEffect
+    }
+    val decoded = withContext(Dispatchers.IO) {
+      when (model) {
+        is Uri -> runCatching {
           val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-          context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+          context.contentResolver.openInputStream(model)?.use { BitmapFactory.decodeStream(it, null, bounds) }
           val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
           var sample = 1
           while (maxDim / sample > 1280) sample *= 2
           val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-          context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+          context.contentResolver.openInputStream(model)?.use { BitmapFactory.decodeStream(it, null, opts) }
             ?.asImageBitmap()
         }.getOrNull()
-      }
-      when {
-        pickedUri != null -> decodeFromUri(pickedUri!!)
-        existingFile != null -> runCatching {
+        is File -> runCatching {
           val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-          BitmapFactory.decodeFile(existingFile.absolutePath, bounds)
+          BitmapFactory.decodeFile(model.absolutePath, bounds)
           val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
           var sample = 1
           while (maxDim / sample > 1280) sample *= 2
           BitmapFactory.decodeFile(
-            existingFile.absolutePath,
+            model.absolutePath,
             BitmapFactory.Options().apply { inSampleSize = sample },
           )?.asImageBitmap()
         }.getOrNull()
         else -> null
       }
     }
+    if (decoded != null) {
+      previewBitmapEntry = model to decoded
+    }
+  }
+
+  val localPreviewBitmap = if (previewBitmapEntry?.first == activeImageModel) {
+    previewBitmapEntry?.second
+  } else {
+    null
   }
 
   SonvaSettingsThemeScope(isArabic = strings.isArabic) {
-    SettingsAmbientBackdrop {
-      Column(
-        modifier = Modifier
+    Box(modifier = Modifier.fillMaxSize()) {
+      // Live full-bleed reflection of the selected photo (and sliders) directly on the editor page backdrop
+      if (hasCustomImage || showDefaultColorfulBackdrop) {
+        val backdropMod = Modifier
           .fillMaxSize()
-          .navigationBarsPadding(),
-      ) {
-        GlassAppBar(
-          title = strings.backgroundEditorTitle,
-          subtitle = if (themeMode != SonvaThemeMode.COLORFUL) strings.settingsBgColorfulNote else strings.settings,
-          showBack = true,
-          bevelChrome = true,
-          onBackClick = onBack,
+          .let { base -> if (blur > 0.5f) base.blur(blur.dp) else base }
+          .testTag("bg_live_page_backdrop")
+
+        if (hasCustomImage) {
+          LiveBackgroundImageContent(
+            imageModel = activeImageModel,
+            localBitmap = localPreviewBitmap,
+            contentDescription = null,
+            modifier = backdropMod,
+          )
+        } else {
+          Image(
+            painter = painterResource(R.drawable.sonva_background),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = backdropMod,
+          )
+        }
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = opacity.coerceIn(0.05f, 0.85f))),
         )
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                listOf(
+                  accent.copy(alpha = 0.16f),
+                  Color.Transparent,
+                  Color.Black.copy(alpha = 0.45f),
+                )
+              )
+            ),
+        )
+      }
+
+      SettingsAmbientBackdrop {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+        ) {
+          GlassAppBar(
+            title = strings.backgroundEditorTitle,
+            subtitle = if (themeMode != SonvaThemeMode.COLORFUL) strings.settingsBgColorfulNote else strings.settings,
+            showBack = true,
+            bevelChrome = true,
+            onBackClick = onBack,
+          )
 
         SonvaOuterGlassFrame(
           modifier = Modifier
@@ -383,36 +441,16 @@ fun BackgroundEditorScreen(
             contentAlignment = Alignment.Center,
           ) {
       if (hasCustomImage) {
-        val imageModel: Any? = pickedUri ?: existingFile
         val previewMod = Modifier
           .fillMaxSize()
           .let { base -> if (blur > 0.5f) base.blur(blur.dp) else base }
-        val localBmp = previewBitmap
-        if (localBmp != null) {
-          key(pickedUri, existingFile, localBmp) {
-            Image(
-              bitmap = localBmp,
-              contentDescription = strings.backgroundPreviewTitle,
-              contentScale = ContentScale.Crop,
-              modifier = previewMod,
-            )
-          }
-        } else {
-          val request = remember(context, imageModel) {
-            ImageRequest.Builder(context)
-              .data(imageModel)
-              .crossfade(true)
-              .build()
-          }
-          key(imageModel) {
-            AsyncImage(
-              model = request,
-              contentDescription = strings.backgroundPreviewTitle,
-              contentScale = ContentScale.Crop,
-              modifier = previewMod,
-            )
-          }
-        }
+          .testTag("bg_preview_image")
+        LiveBackgroundImageContent(
+          imageModel = activeImageModel,
+          localBitmap = localPreviewBitmap,
+          contentDescription = strings.backgroundPreviewTitle,
+          modifier = previewMod,
+        )
         Box(
           modifier = Modifier
             .fillMaxSize()
@@ -434,17 +472,33 @@ fun BackgroundEditorScreen(
           )
         }
       } else {
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(
-              if (glass.isLight) {
-                palette.innerPillFill.copy(alpha = (0.85f - opacity * 0.25f).coerceIn(0.45f, 0.96f))
-              } else {
-                Color.Black.copy(alpha = (0.58f + opacity * 0.35f).coerceIn(0.45f, 0.92f))
-              }
-            ),
-        )
+        if (showDefaultColorfulBackdrop) {
+          Image(
+            painter = painterResource(R.drawable.sonva_background),
+            contentDescription = strings.backgroundPreviewTitle,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+              .fillMaxSize()
+              .let { base -> if (blur > 0.5f) base.blur(blur.dp) else base },
+          )
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(Color.Black.copy(alpha = opacity.coerceIn(0.05f, 0.85f))),
+          )
+        } else {
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(
+                if (glass.isLight) {
+                  palette.innerPillFill.copy(alpha = (0.85f - opacity * 0.25f).coerceIn(0.45f, 0.96f))
+                } else {
+                  Color.Black.copy(alpha = (0.58f + opacity * 0.35f).coerceIn(0.45f, 0.92f))
+                }
+              ),
+          )
+        }
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.Center,
@@ -454,14 +508,14 @@ fun BackgroundEditorScreen(
             text = strings.backgroundPreviewTitle,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            color = palette.textPrimary,
+            color = if (showDefaultColorfulBackdrop) Color.White else palette.textPrimary,
             textAlign = TextAlign.Center,
           )
           Spacer(Modifier.height(10.dp))
           Text(
             text = strings.backgroundPreviewSubtitle,
             style = MaterialTheme.typography.bodyMedium,
-            color = palette.textSecondary,
+            color = if (showDefaultColorfulBackdrop) Color.White.copy(alpha = 0.82f) else palette.textSecondary,
             textAlign = TextAlign.Center,
           )
         }
@@ -593,7 +647,7 @@ fun BackgroundEditorScreen(
       OutlinedButton(
         onClick = {
           pickedUri = null
-          previewBitmap = null
+          previewBitmapEntry = null
           keepExisting = false
           opacity = 0.28f
           blur = 0f
@@ -622,6 +676,42 @@ fun BackgroundEditorScreen(
       }
     }
     }
+    }
+    }
+  }
+}
+
+@Composable
+private fun LiveBackgroundImageContent(
+  imageModel: Any?,
+  localBitmap: ImageBitmap?,
+  contentDescription: String?,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  if (localBitmap != null) {
+    key(imageModel, localBitmap) {
+      Image(
+        bitmap = localBitmap,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+      )
+    }
+  } else {
+    val request = remember(context, imageModel) {
+      ImageRequest.Builder(context)
+        .data(imageModel)
+        .crossfade(false)
+        .build()
+    }
+    key(imageModel) {
+      AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+      )
     }
   }
 }
