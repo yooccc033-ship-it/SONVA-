@@ -150,14 +150,15 @@ class SettingsProAndBackupRobolectricTest {
     accentArgb = 0xFF8B5CF6L // Violet non-orange accent
     composeRule.waitForIdle()
     val ltrBounds = composeRule.onNodeWithTag("appbar_back_button").getBoundsInRoot()
-    assertTrue("Expected EN LTR back button on left side, bounds=$ltrBounds, hub=$rtlHubBounds",
-      ltrBounds.right < rtlHubBounds.left + (rtlHubBounds.right - rtlHubBounds.left) / 2f)
+    // Matches HomeScreen SonvaBrandHeader: trailing button remains anchored on the right edge across languages
+    assertTrue("Expected EN back button on right side matching Home app bar, bounds=$ltrBounds, hub=$rtlHubBounds",
+      ltrBounds.left > rtlHubBounds.left + (rtlHubBounds.right - rtlHubBounds.left) / 2f)
 
     language = AppLanguage.FR
     composeRule.waitForIdle()
     val frBounds = composeRule.onNodeWithTag("appbar_back_button").getBoundsInRoot()
-    assertTrue("Expected FR LTR back button on left side, bounds=$frBounds, hub=$rtlHubBounds",
-      frBounds.right < rtlHubBounds.left + (rtlHubBounds.right - rtlHubBounds.left) / 2f)
+    assertTrue("Expected FR back button on right side matching Home app bar, bounds=$frBounds, hub=$rtlHubBounds",
+      frBounds.left > rtlHubBounds.left + (rtlHubBounds.right - rtlHubBounds.left) / 2f)
   }
 
   @Test

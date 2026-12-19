@@ -1,8 +1,10 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -48,8 +50,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.data.lyrics.LyricsParser
+import com.example.data.media.AudioDeleteResult
+import com.example.data.media.AudioDeletionHelper
 import com.example.data.media.MediaStoreRepository
 import com.example.data.model.AppLanguage
+import com.example.data.model.AudioTrack
 import com.example.data.model.QueueSource
 import com.example.data.model.SonvaThemeMode
 import com.example.data.model.VideoItem
@@ -173,6 +178,7 @@ fun SonvaApp(
   val notifSettings by libraryVm.notificationSettings.collectAsStateWithLifecycle()
   val reorderHintShown by libraryVm.reorderHintShown.collectAsStateWithLifecycle()
   val minAudioDurationSec by libraryVm.minAudioDurationSec.collectAsStateWithLifecycle()
+  val hiddenShortClipsCount by libraryVm.hiddenShortClipsCount.collectAsStateWithLifecycle()
   val playbackBehaviorLoaded by libraryVm.playbackBehaviorLoaded.collectAsStateWithLifecycle()
   val playbackBehavior by libraryVm.playbackBehavior.collectAsStateWithLifecycle()
   val cacheStats by libraryVm.cacheStats.collectAsStateWithLifecycle()
@@ -518,6 +524,36 @@ fun SonvaApp(
   ) {
   val dialogStrings = stringsFor(activeLanguage)
     val latestStrings by rememberUpdatedState(dialogStrings)
+    var pendingDeviceDeleteTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    val deleteAudioLauncher = rememberLauncherForActivityResult(
+      ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+      val target = pendingDeviceDeleteTrack
+      pendingDeviceDeleteTrack = null
+      if (target == null) return@rememberLauncherForActivityResult
+      if (result.resultCode == Activity.RESULT_OK) {
+        scope.launch {
+          val ok = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+            AudioDeletionHelper.retryDeleteAfterConsentQ(appContext, target)
+          } else {
+            true
+          }
+          if (ok) {
+            libraryVm.onAudioTrackDeletedFromDevice(target)
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(latestStrings.pro.deleteSongDeviceSuccess)
+          } else {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(latestStrings.pro.deleteSongDeviceFailed)
+          }
+        }
+      } else {
+        scope.launch {
+          snackbarHostState.currentSnackbarData?.dismiss()
+          snackbarHostState.showSnackbar(latestStrings.pro.deleteSongDeviceCancelled)
+        }
+      }
+    }
     val isSplashDest = currentDest?.hasRoute<SplashRoute>() == true
     val isWelcomeDest = currentDest?.hasRoute<WelcomeRoute>() == true
 
@@ -811,6 +847,42 @@ fun SonvaApp(
                 else -> "home_playlists"
               }
               SonvaEventBus.emit(SonvaDomainEvent.ScreenVisited(tabRoute))
+            },
+            onExcludeTrackFromApp = { track ->
+              libraryVm.excludeAudioTrackFromApp(track)
+              scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(latestStrings.pro.deleteSongAppSuccess)
+              }
+            },
+            onDeleteTrackFromDevice = { track ->
+              when (val res = AudioDeletionHelper.requestDeleteFromDevice(appContext, track)) {
+                is AudioDeleteResult.Deleted -> {
+                  libraryVm.onAudioTrackDeletedFromDevice(track)
+                  scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(latestStrings.pro.deleteSongDeviceSuccess)
+                  }
+                }
+                is AudioDeleteResult.RequiresUserConsent -> {
+                  pendingDeviceDeleteTrack = track
+                  runCatching {
+                    deleteAudioLauncher.launch(IntentSenderRequest.Builder(res.intentSender).build())
+                  }.onFailure {
+                    pendingDeviceDeleteTrack = null
+                    scope.launch {
+                      snackbarHostState.currentSnackbarData?.dismiss()
+                      snackbarHostState.showSnackbar(latestStrings.pro.deleteSongDeviceFailed)
+                    }
+                  }
+                }
+                is AudioDeleteResult.Failed -> {
+                  scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(latestStrings.pro.deleteSongDeviceFailed)
+                  }
+                }
+              }
             },
           )
         }
@@ -1246,6 +1318,7 @@ fun SonvaApp(
             videoCount = videos.size,
             isRescanning = prepState.isPreparing,
             minAudioDurationSec = minAudioDurationSec,
+            hiddenShortClipsCount = hiddenShortClipsCount,
             cacheStats = cacheStats,
             onRescanLibrary = { libraryVm.scanAllMedia() },
             onSetMinAudioDurationSec = libraryVm::setMinAudioDurationSec,

@@ -1813,6 +1813,62 @@ object MediaEngineHolder {
     }
   }
 
+  fun removeTrackFromQueue(trackId: String, trackUri: String = "") {
+    if (trackId.isBlank() && trackUri.isBlank()) return
+    val p = player ?: return
+    val ctx = appContext ?: return
+    runOnPlayerLooper(p) {
+      if (queueEntries.isEmpty()) return@runOnPlayerLooper
+      val matchingIndices = ArrayList<Int>()
+      for (i in queueEntries.indices) {
+        val t = queueEntries[i].track
+        if ((trackId.isNotBlank() && t.id == trackId) || (trackUri.isNotBlank() && t.uri == trackUri)) {
+          matchingIndices.add(i)
+        }
+      }
+      if (matchingIndices.isEmpty()) return@runOnPlayerLooper
+
+      val currentIdx = p.currentMediaItemIndex
+      val currentPos = p.currentPosition.coerceAtLeast(0L)
+      val wasPlaying = p.playWhenReady
+      val removedCurrent = currentIdx in matchingIndices
+      val updatedEntries = queueEntries.toMutableList()
+      for (idx in matchingIndices.asReversed()) {
+        updatedEntries.removeAt(idx)
+      }
+      queueEntries = updatedEntries
+      sessionGeneration.incrementAndGet()
+
+      if (updatedEntries.isEmpty()) {
+        activeListenTrack = null
+        p.stop()
+        p.clearMediaItems()
+        MediaPreferences.saveQueueSession(ctx, emptyList(), currentQueueSource, 0, 0L)
+      } else if (p.mediaItemCount == updatedEntries.size + matchingIndices.size) {
+        for (idx in matchingIndices.asReversed()) {
+          p.removeMediaItem(idx)
+        }
+        if (removedCurrent) {
+          val nextIdx = currentIdx.coerceIn(0, updatedEntries.lastIndex)
+          p.seekTo(nextIdx, 0L)
+          if (wasPlaying) p.play() else p.pause()
+          MediaPreferences.saveQueueSession(ctx, updatedEntries, currentQueueSource, nextIdx, 0L)
+        } else {
+          val adjustedIdx = p.currentMediaItemIndex.coerceIn(0, updatedEntries.lastIndex)
+          MediaPreferences.saveQueueSession(ctx, updatedEntries, currentQueueSource, adjustedIdx, currentPos)
+        }
+      } else {
+        val nextIdx = currentIdx.coerceIn(0, updatedEntries.lastIndex)
+        p.setMediaItems(updatedEntries.map { buildMediaItem(it) }, nextIdx, if (removedCurrent) 0L else currentPos)
+        p.prepare()
+        p.playWhenReady = wasPlaying
+        MediaPreferences.saveQueueSession(ctx, updatedEntries, currentQueueSource, nextIdx, if (removedCurrent) 0L else currentPos)
+      }
+      emitPlaybackState()
+      onNotificationUpdate?.invoke()
+    }
+  }
+
   fun jumpToQueueIndex(index: Int) {
     if (appContext == null) return
     withEnsuredPlayer { p, ctx ->

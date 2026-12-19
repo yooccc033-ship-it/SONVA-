@@ -72,6 +72,8 @@ import com.example.ui.components.MiniPlayer
 import com.example.ui.components.SonvaActionPillShape
 import com.example.ui.components.SonvaBrandHeader
 import com.example.ui.components.rememberSonvaBevelGlassStyle
+import com.example.ui.components.rememberSonvaConcaveAccentContentTint
+import com.example.ui.components.sonvaConcaveAccentPill
 import com.example.ui.i18n.LocalSonvaStrings
 import com.example.ui.theme.LocalSonvaGlass
 import com.example.ui.viewmodel.CustomOrderCommitResult
@@ -159,6 +161,8 @@ fun HomeScreen(
   onAcceptAuraVideo: (VideoItem) -> Unit = onOpenVideo,
   onDismissAuraVideo: (String) -> Unit = {},
   onTabVisited: (Int) -> Unit = {},
+  onExcludeTrackFromApp: ((AudioTrack) -> Unit)? = null,
+  onDeleteTrackFromDevice: ((AudioTrack) -> Unit)? = null,
 ) {
   val strings = LocalSonvaStrings.current
   val glass = LocalSonvaGlass.current
@@ -224,14 +228,20 @@ fun HomeScreen(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        val activeTabContentTint = rememberSonvaConcaveAccentContentTint(accent)
         tabs.forEach { (idx, label, tag) ->
           val selected = selectedTopTab == idx
           Box(
             modifier = Modifier
               .weight(1f)
               .heightIn(min = 42.dp)
-              .clip(SonvaActionPillShape)
-              .background(if (selected) accent else Color.Transparent)
+              .then(
+                if (selected) {
+                  Modifier.sonvaConcaveAccentPill(shape = SonvaActionPillShape, accent = accent)
+                } else {
+                  Modifier.clip(SonvaActionPillShape)
+                }
+              )
               .clickable { selectedTopTab = idx }
               .padding(horizontal = 6.dp, vertical = 8.dp)
               .testTag(tag),
@@ -241,7 +251,7 @@ fun HomeScreen(
               text = label,
               style = MaterialTheme.typography.labelLarge,
               fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              color = if (selected) Color.White else glass.textSecondary,
+              color = if (selected) activeTabContentTint else glass.textSecondary,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               textAlign = TextAlign.Center,
@@ -461,6 +471,8 @@ fun HomeScreen(
           onAcceptAuraSuggestion = onAcceptAuraSuggestion,
           onDismissAuraSuggestion = onDismissAuraSuggestion,
           onOpenAuraProfile = onOpenAuraProfile,
+          onExcludeTrackFromApp = onExcludeTrackFromApp,
+          onDeleteTrackFromDevice = onDeleteTrackFromDevice,
         )
       }
     }

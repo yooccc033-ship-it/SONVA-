@@ -1,10 +1,13 @@
 package com.example.ui.screens
 
+import android.os.Build
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,11 +53,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -74,6 +76,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,8 +93,12 @@ import com.example.data.model.SonvaThemeMode
 import com.example.ui.components.AccentSwatchRow
 import com.example.ui.components.GlassAppBar
 import com.example.ui.components.GlassCard
+import com.example.ui.components.SonvaActionPillShape
 import com.example.ui.components.SonvaOuterGlassFrame
+import com.example.ui.components.rememberSonvaBevelGlassStyle
+import com.example.ui.components.rememberSonvaConcaveAccentContentTint
 import com.example.ui.components.sonvaActionPillFill
+import com.example.ui.components.sonvaConcaveAccentPill
 import com.example.ui.i18n.LocalSonvaStrings
 import com.example.ui.pegel.PegelWrapRow
 import com.example.ui.theme.LocalSonvaGlass
@@ -111,46 +120,59 @@ private fun SettingsSubpageScaffold(
   val accent = MaterialTheme.colorScheme.primary
   val palette = remember(glass.themeMode, accent) { resolveSettingsChromePalette(glass, accent) }
 
-  Box(
-    modifier = Modifier
-      .fillMaxSize()
-      .navigationBarsPadding(),
-  ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      GlassAppBar(
-        title = title,
-        subtitle = strings.settings,
-        showBack = true,
-        onBackClick = onBack,
-      )
-
-      SonvaOuterGlassFrame(
+  SonvaSettingsThemeScope(isArabic = strings.isArabic) {
+    SettingsAmbientBackdrop {
+      Column(
         modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth()
-          .widthIn(max = 640.dp)
-          .align(Alignment.CenterHorizontally)
-          .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 12.dp),
+          .fillMaxSize()
+          .navigationBarsPadding(),
       ) {
-        Column(
+        GlassAppBar(
+          title = title,
+          subtitle = strings.settings,
+          showBack = true,
+          bevelChrome = true,
+          onBackClick = onBack,
+        )
+
+        SonvaOuterGlassFrame(
           modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(10.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+            .weight(1f)
+            .fillMaxWidth()
+            .widthIn(max = 640.dp)
+            .align(Alignment.CenterHorizontally)
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
         ) {
-          content(palette)
+          Column(
+            modifier = Modifier
+              .fillMaxSize()
+              .verticalScroll(rememberScrollState())
+              .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            content(palette)
+          }
+        }
+
+        if (snackbarHostState != null) {
+          SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+              .fillMaxWidth()
+              .widthIn(max = 640.dp)
+              .align(Alignment.CenterHorizontally),
+          ) { data ->
+            Snackbar(
+              snackbarData = data,
+              shape = RoundedCornerShape(16.dp),
+              containerColor = palette.cardFill,
+              contentColor = palette.textPrimary,
+              actionColor = accent,
+              modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+            )
+          }
         }
       }
-    }
-
-    if (snackbarHostState != null) {
-      SnackbarHost(
-        hostState = snackbarHostState,
-        modifier = Modifier
-          .align(Alignment.BottomCenter)
-          .padding(bottom = 12.dp),
-      )
     }
   }
 }
@@ -163,8 +185,9 @@ private fun SonvaSubpageCard(
 ) {
   GlassCard(
     fillColor = palette.cardFill,
-    borderColor = palette.border,
-    shape = RoundedCornerShape(18.dp),
+    borderBrush = palette.cardBorderBrush,
+    overlayBrush = palette.cardSheenBrush,
+    shape = RoundedCornerShape(20.dp),
     modifier = modifier.fillMaxWidth(),
   ) {
     Column(
@@ -185,36 +208,44 @@ private fun SonvaSettingsChip(
   onClick: () -> Unit,
 ) {
   val glass = LocalSonvaGlass.current
+  val bevelStyle = rememberSonvaBevelGlassStyle(glass)
   val pillFill = sonvaActionPillFill(glass)
-  FilterChip(
-    selected = selected,
+  val selectedContentTint = rememberSonvaConcaveAccentContentTint(accent)
+  Surface(
+    shape = SonvaActionPillShape,
+    color = if (selected) Color.Transparent else pillFill,
+    border = if (selected) null else BorderStroke(1.dp, palette.cardBorderBrush),
+    tonalElevation = 0.dp,
     onClick = onClick,
-    shape = RoundedCornerShape(14.dp),
-    label = {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-      )
-    },
-    colors = FilterChipDefaults.filterChipColors(
-      selectedContainerColor = accent.copy(alpha = 0.18f),
-      selectedLabelColor = palette.textPrimary,
-      containerColor = pillFill,
-      labelColor = palette.textSecondary,
-    ),
-    border = FilterChipDefaults.filterChipBorder(
-      enabled = true,
-      selected = selected,
-      borderColor = glass.cardBorder,
-      selectedBorderColor = accent,
-      borderWidth = 1.dp,
-      selectedBorderWidth = 1.25.dp,
-    ),
     modifier = Modifier
       .heightIn(min = 48.dp)
+      .semantics {
+        this.selected = selected
+      }
       .testTag(testTag),
-  )
+  ) {
+    Box(
+      modifier = if (selected) {
+        Modifier
+          .sonvaConcaveAccentPill(shape = SonvaActionPillShape, accent = accent)
+          .padding(horizontal = 12.dp, vertical = 8.dp)
+      } else {
+        Modifier
+          .background(bevelStyle.bevelBrush)
+          .padding(horizontal = 12.dp, vertical = 8.dp)
+      },
+      contentAlignment = Alignment.Center,
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        color = if (selected) selectedContentTint else palette.textSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
 }
 
 @Composable
@@ -237,6 +268,7 @@ fun AppearanceLanguageSettingsScreen(
     title = strings.pro.settingsEntryAppearanceTitle,
     onBack = onBack,
   ) { palette ->
+    val bevelStyle = rememberSonvaBevelGlassStyle(glass)
     SonvaSubpageCard(palette = palette) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -245,9 +277,9 @@ fun AppearanceLanguageSettingsScreen(
         SonvaSettingsIconBadge(
           icon = Icons.Rounded.Bedtime,
           accent = accent,
-          boxSize = 40.dp,
+          boxSize = 42.dp,
           iconSize = 20.dp,
-          cornerRadius = 12.dp,
+          cornerRadius = 13.dp,
         )
         Text(
           text = strings.themeTitle,
@@ -257,48 +289,69 @@ fun AppearanceLanguageSettingsScreen(
         )
       }
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      // Signature SONVA segmented bevel track (mirrors HomeScreen top pill bar)
+      Surface(
+        shape = SonvaActionPillShape,
+        color = bevelStyle.baseFill,
+        border = BorderStroke(1.dp, bevelStyle.borderBrush),
+        tonalElevation = 0.dp,
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(SonvaActionPillShape),
       ) {
-        listOf(
-          Triple(SonvaThemeMode.DARK, strings.themeDark to Icons.Rounded.Bedtime, "theme_dark"),
-          Triple(SonvaThemeMode.LIGHT, strings.themeLight to Icons.Rounded.WbSunny, "theme_light"),
-          Triple(SonvaThemeMode.COLORFUL, strings.themeColorfulShort to Icons.Rounded.Palette, "theme_colorful"),
-        ).forEach { (mode, labelIcon, tag) ->
-          val (label, icon) = labelIcon
-          val selected = themeMode == mode
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = if (selected) accent else pillFill,
-            border = BorderStroke(1.dp, if (selected) accent else glass.cardBorder),
-            tonalElevation = 0.dp,
-            onClick = { onSetThemeMode(mode) },
-            modifier = Modifier
-              .weight(1f)
-              .heightIn(min = 48.dp)
-              .testTag(tag),
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.Center,
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .background(bevelStyle.bevelBrush)
+            .padding(4.dp),
+          horizontalArrangement = Arrangement.spacedBy(3.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          val activeThemeTint = rememberSonvaConcaveAccentContentTint(accent)
+          listOf(
+            Triple(SonvaThemeMode.DARK, strings.themeDark to Icons.Rounded.Bedtime, "theme_dark"),
+            Triple(SonvaThemeMode.LIGHT, strings.themeLight to Icons.Rounded.WbSunny, "theme_light"),
+            Triple(SonvaThemeMode.COLORFUL, strings.themeColorfulShort to Icons.Rounded.Palette, "theme_colorful"),
+          ).forEach { (mode, labelIcon, tag) ->
+            val (label, icon) = labelIcon
+            val selected = themeMode == mode
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 44.dp)
+                .then(
+                  if (selected) {
+                    Modifier.sonvaConcaveAccentPill(shape = SonvaActionPillShape, accent = accent)
+                  } else {
+                    Modifier.clip(SonvaActionPillShape)
+                  }
+                )
+                .semantics { this.selected = selected }
+                .clickable(role = Role.Tab) { onSetThemeMode(mode) }
+                .padding(horizontal = 6.dp, vertical = 10.dp)
+                .testTag(tag),
+              contentAlignment = Alignment.Center,
             ) {
-              Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) palette.accentOnPrimary else palette.textPrimary,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(Modifier.width(5.dp))
-              Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) palette.accentOnPrimary else palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+              ) {
+                Icon(
+                  imageVector = icon,
+                  contentDescription = null,
+                  tint = if (selected) activeThemeTint else palette.textSecondary,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                  text = label,
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  color = if (selected) activeThemeTint else palette.textSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
           }
         }
@@ -306,15 +359,18 @@ fun AppearanceLanguageSettingsScreen(
 
       Surface(
         shape = RoundedCornerShape(16.dp),
-        color = pillFill,
-        border = BorderStroke(1.dp, glass.cardBorder),
+        color = palette.innerPillFill,
+        border = BorderStroke(1.dp, palette.cardBorderBrush),
         tonalElevation = 0.dp,
         modifier = Modifier
           .fillMaxWidth()
           .testTag("settings_colors_card"),
       ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp)) {
+          Row(
+            modifier = Modifier.padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
             Icon(Icons.Rounded.Palette, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(
@@ -355,9 +411,9 @@ fun AppearanceLanguageSettingsScreen(
         SonvaSettingsIconBadge(
           icon = Icons.Rounded.Language,
           accent = accent,
-          boxSize = 40.dp,
+          boxSize = 42.dp,
           iconSize = 20.dp,
-          cornerRadius = 12.dp,
+          cornerRadius = 13.dp,
         )
         Column(modifier = Modifier.weight(1f)) {
           Text(strings.languageSetting, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
@@ -387,6 +443,7 @@ fun LibraryStorageSettingsScreen(
   videoCount: Int,
   isRescanning: Boolean,
   minAudioDurationSec: Int,
+  hiddenShortClipsCount: Int = 0,
   cacheStats: CacheStorageStats,
   onRescanLibrary: () -> Unit,
   onSetMinAudioDurationSec: (Int) -> Unit,
@@ -415,9 +472,9 @@ fun LibraryStorageSettingsScreen(
         SonvaSettingsIconBadge(
           icon = Icons.Rounded.Refresh,
           accent = accent,
-          boxSize = 40.dp,
+          boxSize = 42.dp,
           iconSize = 20.dp,
-          cornerRadius = 12.dp,
+          cornerRadius = 13.dp,
         )
         Column(modifier = Modifier.weight(1f)) {
           Text(strings.pro.settingsRescanLibrary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
@@ -437,7 +494,7 @@ fun LibraryStorageSettingsScreen(
               snackbarHostState.showSnackbar(strings.pro.settingsRescanSuccess)
             }
           },
-          shape = RoundedCornerShape(14.dp),
+          shape = SonvaActionPillShape,
           colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = palette.accentOnPrimary),
           contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
           modifier = Modifier
@@ -465,16 +522,24 @@ fun LibraryStorageSettingsScreen(
         SonvaSettingsIconBadge(
           icon = Icons.Rounded.Timer,
           accent = accent,
-          boxSize = 40.dp,
+          boxSize = 42.dp,
           iconSize = 20.dp,
-          cornerRadius = 12.dp,
+          cornerRadius = 13.dp,
         )
-        Text(
-          text = strings.pro.settingsShortFilterTitle,
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.SemiBold,
-          color = palette.textPrimary,
-        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = strings.pro.settingsShortFilterTitle,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
+          )
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = strings.pro.settingsShortFilterHint,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary,
+          )
+        }
       }
       PegelWrapRow(horizontalSpacing = 8.dp, verticalSpacing = 6.dp) {
         listOf(0, 15, 30, 60).forEach { sec ->
@@ -492,6 +557,19 @@ fun LibraryStorageSettingsScreen(
           )
         }
       }
+      if (minAudioDurationSec > 0) {
+        val statusText = if (hiddenShortClipsCount > 0) {
+          String.format(Locale.getDefault(), strings.pro.settingsShortFilterHiddenCountFmt, hiddenShortClipsCount, minAudioDurationSec)
+        } else {
+          String.format(Locale.getDefault(), strings.pro.settingsShortFilterNoneHidden, minAudioDurationSec)
+        }
+        SonvaSettingsMiniPill(
+          text = statusText,
+          palette = palette,
+          tint = if (hiddenShortClipsCount > 0) accent else null,
+          modifier = Modifier.testTag("settings_short_filter_status"),
+        )
+      }
     }
 
     SonvaSubpageCard(palette = palette) {
@@ -503,9 +581,9 @@ fun LibraryStorageSettingsScreen(
         SonvaSettingsIconBadge(
           icon = Icons.Rounded.CleaningServices,
           accent = accent,
-          boxSize = 40.dp,
+          boxSize = 42.dp,
           iconSize = 20.dp,
-          cornerRadius = 12.dp,
+          cornerRadius = 13.dp,
         )
         Column(modifier = Modifier.weight(1f)) {
           Text(strings.pro.settingsCacheTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
@@ -527,15 +605,15 @@ fun LibraryStorageSettingsScreen(
               snackbarHostState.showSnackbar(strings.pro.settingsCacheClearedMsg)
             }
           },
-          shape = RoundedCornerShape(14.dp),
-          colors = ButtonDefaults.outlinedButtonColors(containerColor = pillFill, contentColor = palette.textPrimary),
-          border = BorderStroke(1.dp, glass.cardBorder),
+          shape = SonvaActionPillShape,
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = palette.secondaryButtonFill, contentColor = palette.textPrimary),
+          border = BorderStroke(1.dp, palette.cardBorderBrush),
           contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
           modifier = Modifier
             .heightIn(min = 48.dp)
             .testTag("settings_clear_cache_btn"),
         ) {
-          Text(strings.pro.settingsClearCacheBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+          Text(strings.pro.settingsClearCacheBtn, color = accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
       }
     }
@@ -593,9 +671,9 @@ fun PlaybackVideoSettingsScreen(
         SonvaSettingsIconBadge(
           icon = Icons.Rounded.AspectRatio,
           accent = accent,
-          boxSize = 40.dp,
+          boxSize = 42.dp,
           iconSize = 20.dp,
-          cornerRadius = 12.dp,
+          cornerRadius = 13.dp,
         )
         Text(strings.pro.settingsVideoResizeTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
       }
@@ -691,9 +769,9 @@ fun PrivacySecuritySettingsScreen(
         SonvaSettingsIconBadge(
           icon = Icons.Rounded.Key,
           accent = accent,
-          boxSize = 40.dp,
+          boxSize = 42.dp,
           iconSize = 20.dp,
-          cornerRadius = 12.dp,
+          cornerRadius = 13.dp,
         )
         Column(modifier = Modifier.weight(1f)) {
           Text(strings.hiddenVideosTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = subPalette.textPrimary)
@@ -708,9 +786,9 @@ fun PrivacySecuritySettingsScreen(
           onClick = {
             if (vaultLockState.isPinConfigured) showChangePinDialog = true else showSetupPinDialog = true
           },
-          shape = RoundedCornerShape(14.dp),
-          colors = ButtonDefaults.outlinedButtonColors(containerColor = pillFill, contentColor = subPalette.textPrimary),
-          border = BorderStroke(1.dp, glass.cardBorder),
+          shape = SonvaActionPillShape,
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = subPalette.secondaryButtonFill, contentColor = subPalette.textPrimary),
+          border = BorderStroke(1.dp, subPalette.cardBorderBrush),
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
           modifier = Modifier
             .heightIn(min = 48.dp)
@@ -718,7 +796,7 @@ fun PrivacySecuritySettingsScreen(
         ) {
           Text(
             text = if (vaultLockState.isPinConfigured) strings.vaultChangePinTitle else strings.pro.settingsVaultSetupPinBtn,
-            color = subPalette.textPrimary,
+            color = accent,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
           )
@@ -836,6 +914,7 @@ fun BackupAboutSettingsScreen(
   if (showAboutDialog) {
     AlertDialog(
       onDismissRequest = { showAboutDialog = false },
+      shape = RoundedCornerShape(26.dp),
       containerColor = palette.dialogSurface,
       titleContentColor = palette.textPrimary,
       textContentColor = palette.textSecondary,
@@ -845,16 +924,28 @@ fun BackupAboutSettingsScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          Image(
-            painter = painterResource(R.drawable.circle_logo),
-            contentDescription = strings.appName,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-              .size(40.dp)
-              .clip(CircleShape),
-          )
-          Column {
-            Text(strings.appName, fontWeight = FontWeight.Bold)
+          Surface(
+            shape = CircleShape,
+            color = palette.innerPillFill,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+            modifier = Modifier.size(48.dp),
+          ) {
+            Image(
+              painter = painterResource(R.drawable.circle_logo),
+              contentDescription = strings.appName,
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .padding(4.dp)
+                .clip(CircleShape),
+            )
+          }
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = "SONVA • ${strings.appName}",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = palette.textPrimary,
+            )
             Text(
               text = String.format(
                 Locale.getDefault(),
@@ -862,18 +953,53 @@ fun BackupAboutSettingsScreen(
                 BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE,
               ),
-              style = MaterialTheme.typography.bodySmall,
+              style = MaterialTheme.typography.labelMedium,
               color = accent,
+              fontWeight = FontWeight.SemiBold,
             )
           }
         }
       },
       text = {
-        Text(
-          text = strings.pro.settingsAboutBody,
-          style = MaterialTheme.typography.bodyMedium,
-          color = palette.textSecondary,
-        )
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Text(
+            text = strings.pro.settingsAboutBody,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.textSecondary,
+          )
+          AboutInfoDetailBlock(
+            label = strings.pro.settingsAboutPrivacyLabel,
+            value = strings.pro.settingsAboutPrivacyValue,
+            palette = palette,
+            accent = SonvaSuccessGreen,
+          )
+          AboutInfoDetailBlock(
+            label = strings.pro.settingsAboutAudioEngineLabel,
+            value = strings.pro.settingsAboutAudioEngineValue,
+            palette = palette,
+            accent = accent,
+          )
+          AboutInfoDetailBlock(
+            label = strings.pro.settingsAboutFeaturesLabel,
+            value = strings.pro.settingsAboutFeaturesValue,
+            palette = palette,
+            accent = SonvaAuraVioletSoft,
+          )
+          AboutInfoDetailBlock(
+            label = strings.pro.settingsAboutPlatformLabel,
+            value = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) • ${BuildConfig.APPLICATION_ID}",
+            palette = palette,
+            accent = accent,
+          )
+          Text(
+            text = strings.pro.settingsAboutCopyright,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary.copy(alpha = 0.78f),
+          )
+        }
       },
       confirmButton = {
         TextButton(
@@ -908,9 +1034,9 @@ fun BackupAboutSettingsScreen(
         SonvaSettingsIconBadge(
           icon = Icons.Rounded.Backup,
           accent = accent,
-          boxSize = 40.dp,
+          boxSize = 42.dp,
           iconSize = 20.dp,
-          cornerRadius = 12.dp,
+          cornerRadius = 13.dp,
         )
         Column(modifier = Modifier.weight(1f)) {
           Text(strings.pro.settingsBackupTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = subPalette.textPrimary)
@@ -929,7 +1055,7 @@ fun BackupAboutSettingsScreen(
             exportBackupLauncher.launch(fileName)
           },
           colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = subPalette.accentOnPrimary),
-          shape = RoundedCornerShape(14.dp),
+          shape = SonvaActionPillShape,
           contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
           modifier = Modifier
             .weight(1f)
@@ -945,18 +1071,18 @@ fun BackupAboutSettingsScreen(
           onClick = {
             importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
           },
-          colors = ButtonDefaults.outlinedButtonColors(containerColor = pillFill, contentColor = subPalette.textPrimary),
-          border = BorderStroke(1.dp, glass.cardBorder),
-          shape = RoundedCornerShape(14.dp),
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = subPalette.secondaryButtonFill, contentColor = subPalette.textPrimary),
+          border = BorderStroke(1.dp, subPalette.cardBorderBrush),
+          shape = SonvaActionPillShape,
           contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
           modifier = Modifier
             .weight(1f)
             .heightIn(min = 48.dp)
             .testTag("settings_backup_import_btn"),
         ) {
-          Icon(Icons.Rounded.Download, contentDescription = null, tint = subPalette.textPrimary, modifier = Modifier.size(16.dp))
+          Icon(Icons.Rounded.Download, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(6.dp))
-          Text(strings.pro.settingsImportBackupBtn, color = subPalette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+          Text(strings.pro.settingsImportBackupBtn, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
       }
     }
@@ -974,18 +1100,118 @@ fun BackupAboutSettingsScreen(
     }
 
     SonvaSubpageCard(palette = subPalette) {
-      SettingsRowItem(
-        icon = Icons.Rounded.Info,
-        title = strings.aboutSonva,
-        subtitle = String.format(
-          Locale.getDefault(),
-          strings.pro.settingsAboutVersionFmt,
-          BuildConfig.VERSION_NAME,
-          BuildConfig.VERSION_CODE,
-        ),
-        palette = subPalette,
-        testTag = "settings_about_tile",
-        onClick = { showAboutDialog = true },
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(14.dp))
+          .clickable { showAboutDialog = true }
+          .padding(vertical = 4.dp, horizontal = 2.dp)
+          .testTag("settings_about_tile"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = subPalette.innerPillFill,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.36f)),
+            modifier = Modifier.size(48.dp),
+          ) {
+            Image(
+              painter = painterResource(R.drawable.circle_logo),
+              contentDescription = strings.appName,
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .padding(5.dp)
+                .clip(CircleShape),
+            )
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = strings.aboutSonva,
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = subPalette.textPrimary,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+              text = strings.pro.settingsAboutTagline,
+              style = MaterialTheme.typography.bodySmall,
+              color = subPalette.textSecondary,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          SonvaTrailingChevronBadge(palette = subPalette)
+        }
+
+        PegelWrapRow(horizontalSpacing = 6.dp, verticalSpacing = 6.dp) {
+          SonvaSettingsMiniPill(
+            text = String.format(
+              Locale.getDefault(),
+              strings.pro.settingsAboutVersionFmt,
+              BuildConfig.VERSION_NAME,
+              BuildConfig.VERSION_CODE,
+            ),
+            palette = subPalette,
+            tint = accent,
+          )
+          SonvaSettingsMiniPill(
+            text = strings.pro.settingsAboutChipDsp,
+            palette = subPalette,
+          )
+          SonvaSettingsMiniPill(
+            text = strings.pro.settingsAboutChipOffline,
+            palette = subPalette,
+            tint = SonvaSuccessGreen,
+          )
+          SonvaSettingsMiniPill(
+            text = strings.pro.settingsAboutChipNoAds,
+            palette = subPalette,
+          )
+        }
+
+        Text(
+          text = strings.pro.settingsAboutCopyright,
+          style = MaterialTheme.typography.labelSmall,
+          color = subPalette.textSecondary.copy(alpha = 0.78f),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AboutInfoDetailBlock(
+  label: String,
+  value: String,
+  palette: SettingsChromePalette,
+  accent: Color,
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = palette.innerPillFill,
+    border = BorderStroke(1.dp, palette.cardBorderBrush),
+    tonalElevation = 0.dp,
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = accent,
+      )
+      Text(
+        text = value,
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textPrimary.copy(alpha = 0.90f),
       )
     }
   }

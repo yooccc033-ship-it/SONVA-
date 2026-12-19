@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -10,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,9 +34,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -53,7 +56,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +68,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -75,8 +83,11 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.model.BackgroundSettings
 import com.example.data.model.NotificationSettings
 import com.example.data.model.NotificationToneOption
@@ -84,8 +95,11 @@ import com.example.data.model.SonvaThemeMode
 import com.example.playback.NewAudioNotificationHelper
 import com.example.ui.components.GlassAppBar
 import com.example.ui.components.GlassCard
+import com.example.ui.components.SonvaActionPillShape
+import com.example.ui.components.SonvaOuterGlassFrame
 import com.example.ui.components.findActivity
 import com.example.ui.components.openAppDetailsSettings
+import com.example.ui.components.rememberSonvaBevelGlassStyle
 import com.example.ui.i18n.LocalSonvaStrings
 import com.example.ui.theme.LocalSonvaGlass
 import com.example.ui.theme.SonvaGlassTokens
@@ -102,6 +116,13 @@ internal data class SettingsChromePalette(
   val accentOnPrimary: Color,
   val dialogSurface: Color,
   val secondaryButtonFill: Color,
+  val cardSheenBrush: Brush,
+  val cardBorderBrush: Brush,
+  val iconBadgeFill: Color,
+  val iconBadgeBorder: Color,
+  val mutedChevron: Color,
+  val auraBorderBrush: Brush,
+  val auraSheenBrush: Brush,
 )
 
 internal fun resolveSettingsChromePalette(
@@ -111,34 +132,127 @@ internal fun resolveSettingsChromePalette(
   val onAccent = if (accent.luminance() > 0.52f) Color(0xFF0F172A) else Color.White
   return when (glass.themeMode) {
     SonvaThemeMode.LIGHT -> SettingsChromePalette(
-      cardFill = glass.cardFill,
-      innerPillFill = Color(0xFFF1F3F7),
+      cardFill = Color(0xFFFFFFFF).copy(alpha = 0.80f),
+      innerPillFill = Color(0xFFEEF1F6).copy(alpha = 0.78f),
       border = glass.cardBorder,
       textPrimary = glass.textPrimary,
-      textSecondary = glass.textSecondary,
+      textSecondary = Color(0xFF475569),
       accentOnPrimary = onAccent,
       dialogSurface = Color(0xFFF8FAFC),
-      secondaryButtonFill = Color(0xFFE2E8F0),
+      secondaryButtonFill = Color(0xFFE6EBF3).copy(alpha = 0.82f),
+      cardSheenBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to Color.White.copy(alpha = 0.56f),
+          0.45f to Color.Transparent,
+          1.00f to Color(0xFF0F172A).copy(alpha = 0.03f),
+        ),
+      ),
+      cardBorderBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to Color(0xFF0F172A).copy(alpha = 0.14f),
+          0.50f to Color(0xFF0F172A).copy(alpha = 0.09f),
+          1.00f to Color(0xFF0F172A).copy(alpha = 0.06f),
+        ),
+      ),
+      iconBadgeFill = accent.copy(alpha = 0.12f),
+      iconBadgeBorder = accent.copy(alpha = 0.28f),
+      mutedChevron = Color(0xFF64748B),
+      auraBorderBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to SonvaAuraViolet.copy(alpha = 0.42f),
+          0.55f to SonvaAuraViolet.copy(alpha = 0.24f),
+          1.00f to SonvaAuraViolet.copy(alpha = 0.16f),
+        ),
+      ),
+      auraSheenBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to SonvaAuraViolet.copy(alpha = 0.08f),
+          0.55f to Color.Transparent,
+          1.00f to SonvaAuraViolet.copy(alpha = 0.02f),
+        ),
+      ),
     )
     SonvaThemeMode.DARK -> SettingsChromePalette(
-      cardFill = glass.cardFill,
-      innerPillFill = Color(0xFF121215),
-      border = glass.cardBorder,
-      textPrimary = glass.textPrimary,
-      textSecondary = glass.textSecondary,
+      cardFill = Color(0xFF14171F).copy(alpha = 0.44f),
+      innerPillFill = Color(0xFF1B1F28).copy(alpha = 0.46f),
+      border = Color.White.copy(alpha = 0.11f),
+      textPrimary = Color(0xFFF6F7FB),
+      textSecondary = Color(0xFFB3BBC9),
       accentOnPrimary = onAccent,
-      dialogSurface = Color(0xFF0E0F13),
-      secondaryButtonFill = Color(0xFF18191E),
+      dialogSurface = Color(0xFF14171F),
+      secondaryButtonFill = Color(0xFF1B1F28).copy(alpha = 0.56f),
+      cardSheenBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to Color.White.copy(alpha = 0.04f),
+          0.42f to Color.Transparent,
+          1.00f to Color.Black.copy(alpha = 0.12f),
+        ),
+      ),
+      cardBorderBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to Color.White.copy(alpha = 0.17f),
+          0.50f to Color.White.copy(alpha = 0.085f),
+          1.00f to Color.White.copy(alpha = 0.055f),
+        ),
+      ),
+      iconBadgeFill = accent.copy(alpha = 0.13f),
+      iconBadgeBorder = accent.copy(alpha = 0.34f),
+      mutedChevron = Color(0xFF94A0B4),
+      auraBorderBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to SonvaAuraViolet.copy(alpha = 0.40f),
+          0.52f to SonvaAuraViolet.copy(alpha = 0.22f),
+          1.00f to SonvaAuraViolet.copy(alpha = 0.12f),
+        ),
+      ),
+      auraSheenBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to SonvaAuraViolet.copy(alpha = 0.07f),
+          0.48f to Color.Transparent,
+          1.00f to Color.Black.copy(alpha = 0.10f),
+        ),
+      ),
     )
     SonvaThemeMode.COLORFUL -> SettingsChromePalette(
-      cardFill = glass.cardFill,
-      innerPillFill = Color(0xFF1F2238).copy(alpha = 0.86f),
+      cardFill = Color(0xFF0E1424).copy(alpha = 0.38f),
+      innerPillFill = Color(0xFF151E34).copy(alpha = 0.46f),
       border = glass.cardBorder,
       textPrimary = glass.textPrimary,
       textSecondary = glass.textSecondary,
       accentOnPrimary = onAccent,
-      dialogSurface = Color(0xFF151D30),
-      secondaryButtonFill = Color.White.copy(alpha = 0.14f),
+      dialogSurface = Color(0xFF131B2E),
+      secondaryButtonFill = Color.White.copy(alpha = 0.12f),
+      cardSheenBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to Color.White.copy(alpha = 0.08f),
+          0.44f to Color.Transparent,
+          1.00f to Color.Black.copy(alpha = 0.10f),
+        ),
+      ),
+      cardBorderBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to Color.White.copy(alpha = 0.24f),
+          0.55f to Color.White.copy(alpha = 0.12f),
+          1.00f to Color.White.copy(alpha = 0.08f),
+        ),
+      ),
+      iconBadgeFill = accent.copy(alpha = 0.16f),
+      iconBadgeBorder = accent.copy(alpha = 0.34f),
+      mutedChevron = glass.textSecondary.copy(alpha = 0.80f),
+      auraBorderBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to SonvaAuraVioletSoft.copy(alpha = 0.44f),
+          0.52f to SonvaAuraViolet.copy(alpha = 0.24f),
+          1.00f to SonvaAuraViolet.copy(alpha = 0.12f),
+        ),
+      ),
+      auraSheenBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+          0.00f to SonvaAuraViolet.copy(alpha = 0.10f),
+          0.50f to Color.Transparent,
+          1.00f to Color.Black.copy(alpha = 0.08f),
+        ),
+      ),
     )
   }
 }
@@ -157,7 +271,9 @@ fun BackgroundEditorScreen(
   val accent = MaterialTheme.colorScheme.primary
   val palette = remember(glass.themeMode, accent) { resolveSettingsChromePalette(glass, accent) }
 
+  val context = LocalContext.current
   var pickedUri by remember { mutableStateOf<Uri?>(null) }
+  var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
   var keepExisting by remember(settings.imagePath) { mutableStateOf(settings.imagePath != null) }
   var opacity by remember(settings.opacity) { mutableFloatStateOf(settings.opacity) }
   var blur by remember(settings.blur) { mutableFloatStateOf(settings.blur) }
@@ -179,64 +295,124 @@ fun BackgroundEditorScreen(
   }
   val hasCustomImage = pickedUri != null || existingFile != null
 
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .navigationBarsPadding(),
-  ) {
-    GlassAppBar(
-      title = strings.backgroundEditorTitle,
-      subtitle = if (themeMode != SonvaThemeMode.COLORFUL) strings.settingsBgColorfulNote else null,
-      showBack = true,
-      onBackClick = onBack,
-    )
+  LaunchedEffect(pickedUri, existingFile) {
+    previewBitmap = withContext(Dispatchers.IO) {
+      val decodeFromUri: (Uri) -> ImageBitmap? = { uri ->
+        runCatching {
+          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+          val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+          var sample = 1
+          while (maxDim / sample > 1280) sample *= 2
+          val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+          context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?.asImageBitmap()
+        }.getOrNull()
+      }
+      when {
+        pickedUri != null -> decodeFromUri(pickedUri!!)
+        existingFile != null -> runCatching {
+          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          BitmapFactory.decodeFile(existingFile.absolutePath, bounds)
+          val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+          var sample = 1
+          while (maxDim / sample > 1280) sample *= 2
+          BitmapFactory.decodeFile(
+            existingFile.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample },
+          )?.asImageBitmap()
+        }.getOrNull()
+        else -> null
+      }
+    }
+  }
 
-    BoxWithConstraints(
-      modifier = Modifier
-        .weight(1f)
-        .fillMaxWidth(),
-    ) {
-      val useScrollFallback = maxHeight < 440.dp
+  SonvaSettingsThemeScope(isArabic = strings.isArabic) {
+    SettingsAmbientBackdrop {
       Column(
-        modifier = if (useScrollFallback) {
-          Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-        } else {
-          Modifier.fillMaxSize()
-        },
+        modifier = Modifier
+          .fillMaxSize()
+          .navigationBarsPadding(),
       ) {
-        Spacer(Modifier.height(6.dp))
+        GlassAppBar(
+          title = strings.backgroundEditorTitle,
+          subtitle = if (themeMode != SonvaThemeMode.COLORFUL) strings.settingsBgColorfulNote else strings.settings,
+          showBack = true,
+          bevelChrome = true,
+          onBackClick = onBack,
+        )
 
-        // Large Rounded Background Preview Box (tap to pick image)
-        val previewShape = RoundedCornerShape(24.dp)
-        Box(
+        SonvaOuterGlassFrame(
           modifier = Modifier
-            .then(
-              if (useScrollFallback) Modifier.height(180.dp) else Modifier.weight(1f)
-            )
+            .weight(1f)
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-        .clip(previewShape)
-        .border(1.dp, palette.border, previewShape)
-        .clickable {
-          photoPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-          )
-        }
-        .testTag("bg_preview_card"),
-      contentAlignment = Alignment.Center,
-    ) {
+            .widthIn(max = 640.dp)
+            .align(Alignment.CenterHorizontally)
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
+        ) {
+      BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useScrollFallback = maxHeight < 440.dp
+        Column(
+          modifier = if (useScrollFallback) {
+            Modifier
+              .fillMaxSize()
+              .verticalScroll(rememberScrollState())
+              .padding(14.dp)
+          } else {
+            Modifier
+              .fillMaxSize()
+              .padding(14.dp)
+          },
+        ) {
+          // Large Rounded Background Preview Box (tap to pick image)
+          val previewShape = RoundedCornerShape(20.dp)
+          Box(
+            modifier = Modifier
+              .then(
+                if (useScrollFallback) Modifier.height(180.dp) else Modifier.weight(1f)
+              )
+              .fillMaxWidth()
+              .clip(previewShape)
+              .border(1.dp, palette.cardBorderBrush, previewShape)
+              .clickable {
+                photoPickerLauncher.launch(
+                  PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+              }
+              .testTag("bg_preview_card"),
+            contentAlignment = Alignment.Center,
+          ) {
       if (hasCustomImage) {
         val imageModel: Any? = pickedUri ?: existingFile
-        AsyncImage(
-          model = imageModel,
-          contentDescription = strings.backgroundPreviewTitle,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier
-            .fillMaxSize()
-            .let { base -> if (blur > 0.5f) base.blur(blur.dp) else base },
-        )
+        val previewMod = Modifier
+          .fillMaxSize()
+          .let { base -> if (blur > 0.5f) base.blur(blur.dp) else base }
+        val localBmp = previewBitmap
+        if (localBmp != null) {
+          key(pickedUri, existingFile, localBmp) {
+            Image(
+              bitmap = localBmp,
+              contentDescription = strings.backgroundPreviewTitle,
+              contentScale = ContentScale.Crop,
+              modifier = previewMod,
+            )
+          }
+        } else {
+          val request = remember(context, imageModel) {
+            ImageRequest.Builder(context)
+              .data(imageModel)
+              .crossfade(true)
+              .build()
+          }
+          key(imageModel) {
+            AsyncImage(
+              model = request,
+              contentDescription = strings.backgroundPreviewTitle,
+              contentScale = ContentScale.Crop,
+              modifier = previewMod,
+            )
+          }
+        }
         Box(
           modifier = Modifier
             .fillMaxSize()
@@ -292,22 +468,21 @@ fun BackgroundEditorScreen(
       }
     }
 
-    Spacer(Modifier.height(20.dp))
+    Spacer(Modifier.height(14.dp))
 
-    // Opacity & Blur Sliders with theme-aware contrast
+    // Opacity & Blur Sliders with theme-aware bevel glass card
     GlassCard(
       fillColor = palette.cardFill,
-      borderColor = palette.border,
-      shape = RoundedCornerShape(20.dp),
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 20.dp),
+      borderBrush = palette.cardBorderBrush,
+      overlayBrush = palette.cardSheenBrush,
+      shape = RoundedCornerShape(18.dp),
+      modifier = Modifier.fillMaxWidth(),
     ) {
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -337,7 +512,8 @@ fun BackgroundEditorScreen(
           Text(
             text = "${(opacity * 100f).roundToInt()}%",
             style = MaterialTheme.typography.bodyMedium,
-            color = palette.textPrimary,
+            color = accent,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.End,
             modifier = Modifier.widthIn(min = 42.dp),
           )
@@ -371,7 +547,8 @@ fun BackgroundEditorScreen(
           Text(
             text = "${((blur / 20f) * 100f).roundToInt()}%",
             style = MaterialTheme.typography.bodyMedium,
-            color = palette.textPrimary,
+            color = accent,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.End,
             modifier = Modifier.widthIn(min = 42.dp),
           )
@@ -379,15 +556,12 @@ fun BackgroundEditorScreen(
       }
     }
 
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(14.dp))
 
     // Bottom Action Buttons: Save + Remove
     Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 20.dp)
-        .padding(bottom = 20.dp),
-      horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Button(
@@ -398,13 +572,14 @@ fun BackgroundEditorScreen(
           }
           onBack()
         },
-        shape = RoundedCornerShape(14.dp),
+        shape = SonvaActionPillShape,
         colors = ButtonDefaults.buttonColors(
           containerColor = accent,
           contentColor = palette.accentOnPrimary,
         ),
-        contentPadding = PaddingValues(horizontal = 28.dp),
+        contentPadding = PaddingValues(horizontal = 24.dp),
         modifier = Modifier
+          .weight(1f)
           .height(48.dp)
           .testTag("bg_save_btn"),
       ) {
@@ -415,32 +590,38 @@ fun BackgroundEditorScreen(
         )
       }
 
-      Button(
+      OutlinedButton(
         onClick = {
           pickedUri = null
+          previewBitmap = null
           keepExisting = false
           opacity = 0.28f
           blur = 0f
           onResetDefault()
         },
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(
+        shape = SonvaActionPillShape,
+        colors = ButtonDefaults.outlinedButtonColors(
           containerColor = palette.secondaryButtonFill,
           contentColor = palette.textPrimary,
         ),
-        contentPadding = PaddingValues(horizontal = 28.dp),
+        border = BorderStroke(1.dp, palette.cardBorderBrush),
+        contentPadding = PaddingValues(horizontal = 24.dp),
         modifier = Modifier
+          .weight(1f)
           .height(48.dp)
           .testTag("bg_reset_image_btn"),
       ) {
         Text(
           text = strings.removeShort,
           style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.Bold,
+          fontWeight = FontWeight.SemiBold,
         )
       }
     }
+        }
       }
+    }
+    }
     }
   }
 }
@@ -510,191 +691,260 @@ fun NotificationsSettingsScreen(
     )
   }
 
-  Box(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
-  Column(modifier = Modifier.fillMaxSize()) {
-    GlassAppBar(
-      title = strings.notificationsTitle,
-      showBack = true,
-      onBackClick = onBack,
-    )
+  val bevelStyle = rememberSonvaBevelGlassStyle(glass)
+  SonvaSettingsThemeScope(isArabic = strings.isArabic) {
+    SettingsAmbientBackdrop {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .navigationBarsPadding(),
+      ) {
+        GlassAppBar(
+          title = strings.notificationsTitle,
+          subtitle = strings.settings,
+          showBack = true,
+          bevelChrome = true,
+          onBackClick = onBack,
+        )
 
-    Column(
-      modifier = Modifier
-        .weight(1f)
-        .padding(horizontal = 14.dp)
-        .verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      // Live Android 13+ POST_NOTIFICATIONS permission status card
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GlassCard(
-          fillColor = if (notifPermissionGranted) palette.cardFill else accent.copy(alpha = 0.14f),
-          borderColor = if (notifPermissionGranted) palette.border else accent.copy(alpha = 0.45f),
-          modifier = Modifier.fillMaxWidth().testTag("notif_permission_card"),
+        SonvaOuterGlassFrame(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .widthIn(max = 640.dp)
+            .align(Alignment.CenterHorizontally)
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
         ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState())
+          .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        // Live Android 13+ POST_NOTIFICATIONS permission status card
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          GlassCard(
+            fillColor = if (notifPermissionGranted) palette.cardFill else accent.copy(alpha = 0.14f),
+            borderColor = if (notifPermissionGranted) null else accent.copy(alpha = 0.55f),
+            borderBrush = if (notifPermissionGranted) palette.cardBorderBrush else null,
+            overlayBrush = palette.cardSheenBrush,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().testTag("notif_permission_card"),
           ) {
-            Icon(
-              imageVector = if (notifPermissionGranted) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsActive,
-              contentDescription = null,
-              tint = if (notifPermissionGranted) Color(0xFF22C55E) else accent,
-              modifier = Modifier.size(24.dp),
-            )
-            Text(
-              text = if (notifPermissionGranted) strings.notifPermGrantedLabel else strings.notifPermMissingLabel,
-              style = MaterialTheme.typography.bodyMedium,
-              color = palette.textPrimary,
-              modifier = Modifier.weight(1f),
-            )
-            if (!notifPermissionGranted) {
-              Button(
-                onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = accent,
-                  contentColor = palette.accentOnPrimary,
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                modifier = Modifier.testTag("notif_grant_perm_btn"),
-              ) {
-                Text(strings.notifPermGrantBtn, style = MaterialTheme.typography.labelLarge)
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              SonvaSettingsIconBadge(
+                icon = if (notifPermissionGranted) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsActive,
+                accent = if (notifPermissionGranted) Color(0xFF22C55E) else accent,
+                boxSize = 40.dp,
+                iconSize = 20.dp,
+                cornerRadius = 12.dp,
+              )
+              Text(
+                text = if (notifPermissionGranted) strings.notifPermGrantedLabel else strings.notifPermMissingLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textPrimary,
+                modifier = Modifier.weight(1f),
+              )
+              if (!notifPermissionGranted) {
+                Button(
+                  onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                  shape = SonvaActionPillShape,
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = accent,
+                    contentColor = palette.accentOnPrimary,
+                  ),
+                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                  modifier = Modifier.testTag("notif_grant_perm_btn"),
+                ) {
+                  Text(strings.notifPermGrantBtn, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
               }
             }
           }
         }
-      }
 
-      GlassCard(
-        fillColor = palette.cardFill,
-        borderColor = palette.border,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(
-          modifier = Modifier.padding(14.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-              strings.enableNewSongNotif,
-              style = MaterialTheme.typography.titleSmall,
-              color = palette.textPrimary,
-              modifier = Modifier.weight(1f),
-            )
-            Switch(
-              checked = settings.enabled,
-              onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
-              colors = SwitchDefaults.colors(
-                checkedThumbColor = palette.accentOnPrimary,
-                checkedTrackColor = accent,
-              ),
-              modifier = Modifier.testTag("notif_enable_switch"),
-            )
-          }
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-              strings.notifSoundEnabled,
-              style = MaterialTheme.typography.titleSmall,
-              color = palette.textPrimary,
-              modifier = Modifier.weight(1f),
-            )
-            Switch(
-              checked = settings.soundEnabled,
-              enabled = settings.enabled,
-              onCheckedChange = { onUpdate(settings.copy(soundEnabled = it)) },
-              colors = SwitchDefaults.colors(
-                checkedThumbColor = palette.accentOnPrimary,
-                checkedTrackColor = accent,
-              ),
-              modifier = Modifier.testTag("notif_sound_switch"),
-            )
-          }
-        }
-      }
-
-      Text(
-        strings.chooseNotifTone,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = palette.textPrimary,
-      )
-
-      NotificationToneOption.entries.forEach { option ->
-        val selected = settings.toneKey == option.key
         GlassCard(
-          fillColor = if (selected) accent.copy(alpha = 0.20f) else palette.cardFill,
-          borderColor = if (selected) accent else palette.border,
-          onClick = { onUpdate(settings.copy(toneKey = option.key)) },
-          modifier = Modifier.fillMaxWidth().testTag("notif_tone_${option.key}"),
+          fillColor = palette.cardFill,
+          borderBrush = palette.cardBorderBrush,
+          overlayBrush = palette.cardSheenBrush,
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier.fillMaxWidth(),
         ) {
-          Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+          Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
               Text(
-                text = option.titleFor(strings.language),
+                strings.enableNewSongNotif,
                 style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
                 color = palette.textPrimary,
-                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
               )
-              Text(
-                text = option.subtitleFor(strings.language),
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.textSecondary,
+              Switch(
+                checked = settings.enabled,
+                onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
+                colors = SwitchDefaults.colors(
+                  checkedThumbColor = palette.accentOnPrimary,
+                  checkedTrackColor = accent,
+                  checkedBorderColor = accent,
+                  uncheckedThumbColor = palette.textSecondary,
+                  uncheckedTrackColor = palette.innerPillFill,
+                  uncheckedBorderColor = glass.cardBorder,
+                ),
+                modifier = Modifier.testTag("notif_enable_switch"),
               )
             }
-            IconButton(
-              onClick = { NewAudioNotificationHelper.previewTone(context, option.key) },
-              modifier = Modifier.size(48.dp).testTag("notif_preview_${option.key}"),
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Icon(Icons.Rounded.VolumeUp, contentDescription = strings.testTone, tint = accent)
+              Text(
+                strings.notifSoundEnabled,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                modifier = Modifier.weight(1f),
+              )
+              Switch(
+                checked = settings.soundEnabled,
+                enabled = settings.enabled,
+                onCheckedChange = { onUpdate(settings.copy(soundEnabled = it)) },
+                colors = SwitchDefaults.colors(
+                  checkedThumbColor = palette.accentOnPrimary,
+                  checkedTrackColor = accent,
+                  checkedBorderColor = accent,
+                  uncheckedThumbColor = palette.textSecondary,
+                  uncheckedTrackColor = palette.innerPillFill,
+                  uncheckedBorderColor = glass.cardBorder,
+                ),
+                modifier = Modifier.testTag("notif_sound_switch"),
+              )
             }
           }
         }
-      }
 
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        OutlinedButton(
-          onClick = {
-            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-              putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        SettingsSectionLabel(title = strings.chooseNotifTone, color = accent)
+
+        NotificationToneOption.entries.forEach { option ->
+          val selected = settings.toneKey == option.key
+          GlassCard(
+            fillColor = if (selected) accent.copy(alpha = 0.14f) else palette.cardFill,
+            borderColor = if (selected) accent.copy(alpha = 0.72f) else null,
+            borderBrush = if (selected) null else palette.cardBorderBrush,
+            overlayBrush = palette.cardSheenBrush,
+            shape = RoundedCornerShape(18.dp),
+            onClick = { onUpdate(settings.copy(toneKey = option.key)) },
+            modifier = Modifier.fillMaxWidth().testTag("notif_tone_${option.key}"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = option.titleFor(strings.language),
+                  style = MaterialTheme.typography.titleSmall,
+                  color = if (selected) accent else palette.textPrimary,
+                  fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                  text = option.subtitleFor(strings.language),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = palette.textSecondary,
+                )
+              }
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = palette.innerPillFill,
+                border = if (selected) {
+                  BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                } else {
+                  BorderStroke(1.dp, bevelStyle.borderBrush)
+                },
+                tonalElevation = 0.dp,
+                onClick = { NewAudioNotificationHelper.previewTone(context, option.key) },
+                modifier = Modifier
+                  .size(48.dp)
+                  .testTag("notif_preview_${option.key}"),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = strings.testTone,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              }
             }
-            runCatching {
-              context.startActivity(intent)
-            }.onFailure {
-              scope.launch { snackbarHostState.showSnackbar(strings.actionUnavailableMsg) }
-            }
-          },
-          border = BorderStroke(1.dp, palette.border),
-          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("notif_os_settings_btn"),
-        ) {
-          Text(strings.openSettings, color = palette.textPrimary)
+          }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          Spacer(Modifier.height(2.dp))
+          OutlinedButton(
+            onClick = {
+              val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+              runCatching {
+                context.startActivity(intent)
+              }.onFailure {
+                scope.launch { snackbarHostState.showSnackbar(strings.actionUnavailableMsg) }
+              }
+            },
+            shape = SonvaActionPillShape,
+            colors = ButtonDefaults.outlinedButtonColors(
+              containerColor = palette.secondaryButtonFill,
+              contentColor = palette.textPrimary,
+            ),
+            border = BorderStroke(1.dp, palette.cardBorderBrush),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("notif_os_settings_btn"),
+          ) {
+            Text(strings.openSettings, color = accent, fontWeight = FontWeight.SemiBold)
+          }
         }
       }
-
-      Spacer(Modifier.height(12.dp))
     }
-  }
 
     SnackbarHost(
       hostState = snackbarHostState,
       modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .padding(bottom = 12.dp),
-    )
+        .fillMaxWidth()
+        .widthIn(max = 640.dp)
+        .align(Alignment.CenterHorizontally),
+    ) { data ->
+      Snackbar(
+        snackbarData = data,
+        shape = RoundedCornerShape(16.dp),
+        containerColor = palette.cardFill,
+        contentColor = palette.textPrimary,
+        actionColor = accent,
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+      )
+    }
+      }
+    }
   }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -66,9 +67,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.data.aura.AuraShiftType
 import com.example.data.aura.AuraStatsSnapshot
@@ -77,6 +80,8 @@ import com.example.data.aura.AuraSuggestionKind
 import com.example.data.aura.AuraTimeBucket
 import com.example.ui.components.GlassAppBar
 import com.example.ui.components.GlassCard
+import com.example.ui.components.SonvaActionPillShape
+import com.example.ui.components.SonvaOuterGlassFrame
 import com.example.ui.i18n.LocalSonvaStrings
 import com.example.ui.i18n.SonvaStrings
 import com.example.ui.theme.LocalSonvaGlass
@@ -203,50 +208,60 @@ fun AuraProfileScreen(
     )
   }
 
-  Box(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      GlassAppBar(title = strings.auraScreenTitle, showBack = true, onBackClick = onBack)
-
+  val auraTint = SonvaAuraViolet
+  SonvaSettingsThemeScope(isArabic = strings.isArabic) {
+    SettingsAmbientBackdrop(auraEmphasis = true) {
       Column(
         modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth()
-          .widthIn(max = 640.dp)
-          .align(Alignment.CenterHorizontally)
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 16.dp, vertical = 10.dp)
+          .fillMaxSize()
           .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        // Aura Greeting Name Card (text-only personalization, no avatar)
-        val trimmedName = userName.trim()
-        GlassCard(
-          fillColor = palette.cardFill,
-          borderColor = palette.border,
-          shape = RoundedCornerShape(24.dp),
-          modifier = Modifier.fillMaxWidth().testTag("aura_greeting_card"),
+        GlassAppBar(
+          title = strings.auraScreenTitle,
+          subtitle = strings.settings,
+          showBack = true,
+          bevelChrome = true,
+          onBackClick = onBack,
+        )
+
+        SonvaOuterGlassFrame(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .widthIn(max = 640.dp)
+            .align(Alignment.CenterHorizontally)
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
         ) {
-          Row(
+          Column(
             modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+              .fillMaxSize()
+              .verticalScroll(rememberScrollState())
+              .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Box(
-              modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(accent.copy(alpha = 0.16f)),
-              contentAlignment = Alignment.Center,
+            // Aura Greeting Name Card (text-only personalization, no avatar)
+            val trimmedName = userName.trim()
+            GlassCard(
+              fillColor = palette.cardFill,
+              borderBrush = palette.auraBorderBrush,
+              overlayBrush = palette.auraSheenBrush,
+              shape = RoundedCornerShape(20.dp),
+              modifier = Modifier.fillMaxWidth().testTag("aura_greeting_card"),
             ) {
-              Icon(
-                imageVector = Icons.Rounded.Person,
-                contentDescription = strings.profileName,
-                tint = accent,
-                modifier = Modifier.size(22.dp),
-              )
-            }
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                SonvaSettingsIconBadge(
+                  icon = Icons.Rounded.Person,
+                  accent = auraTint,
+                  boxSize = 44.dp,
+                  iconSize = 22.dp,
+                  cornerRadius = 13.dp,
+                )
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = if (trimmedName.isNotEmpty()) {
@@ -254,10 +269,10 @@ fun AuraProfileScreen(
                 } else {
                   strings.pro.auraGreetingCardTitle
                 },
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = palette.textPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
               )
               Text(
@@ -273,7 +288,12 @@ fun AuraProfileScreen(
             if (onSetUserName != null) {
               OutlinedButton(
                 onClick = { showNameDialog = true },
-                border = BorderStroke(1.dp, palette.border),
+                shape = SonvaActionPillShape,
+                colors = ButtonDefaults.outlinedButtonColors(
+                  containerColor = palette.secondaryButtonFill,
+                  contentColor = palette.textPrimary,
+                ),
+                border = BorderStroke(1.dp, palette.auraBorderBrush),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier
                   .heightIn(min = 48.dp)
@@ -282,7 +302,7 @@ fun AuraProfileScreen(
                 Icon(
                   imageVector = Icons.Rounded.Edit,
                   contentDescription = strings.pro.settingsEditNameAction,
-                  tint = accent,
+                  tint = auraTint,
                   modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -299,17 +319,24 @@ fun AuraProfileScreen(
         // Privacy & Adaptive Learning Toggle Card
         GlassCard(
           fillColor = palette.cardFill,
-          borderColor = accent.copy(alpha = 0.45f),
-          shape = RoundedCornerShape(24.dp),
+          borderBrush = palette.auraBorderBrush,
+          overlayBrush = palette.auraSheenBrush,
+          shape = RoundedCornerShape(20.dp),
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+              SonvaSettingsIconBadge(
+                icon = Icons.Rounded.AutoAwesome,
+                accent = auraTint,
+                boxSize = 42.dp,
+                iconSize = 20.dp,
+                cornerRadius = 13.dp,
+              )
               Column(modifier = Modifier.weight(1f)) {
                 Text(
                   text = strings.auraLearningToggleTitle,
@@ -345,7 +372,7 @@ fun AuraProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Icon(Icons.Rounded.PrivacyTip, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.PrivacyTip, contentDescription = null, tint = auraTint, modifier = Modifier.size(20.dp))
                 Column(modifier = Modifier.weight(1f)) {
                   Text(
                     text = strings.auraPrivacyBadgeTitle,
@@ -388,13 +415,20 @@ fun AuraProfileScreen(
         // Time-of-Day Distribution & Stats Card
         GlassCard(
           fillColor = palette.cardFill,
-          borderColor = palette.border,
-          shape = RoundedCornerShape(24.dp),
+          borderBrush = palette.cardBorderBrush,
+          overlayBrush = palette.cardSheenBrush,
+          shape = RoundedCornerShape(20.dp),
           modifier = Modifier.fillMaxWidth().testTag("aura_stats_card"),
         ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Icon(Icons.Rounded.Schedule, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              SonvaSettingsIconBadge(
+                icon = Icons.Rounded.Schedule,
+                accent = auraTint,
+                boxSize = 38.dp,
+                iconSize = 18.dp,
+                cornerRadius = 11.dp,
+              )
               Text(
                 text = strings.auraTimeProfileTitle,
                 style = MaterialTheme.typography.titleMedium,
@@ -450,17 +484,20 @@ fun AuraProfileScreen(
               )
               val maxMin = buckets.maxOfOrNull { (b, _) -> stats.bucketMinutes[b] ?: 0 }?.coerceAtLeast(1) ?: 1
 
+              val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+              val canvasBuckets = if (isRtl) buckets.reversed() else buckets
+
               Canvas(
                 modifier = Modifier
                   .fillMaxWidth()
                   .height(92.dp)
                   .padding(top = 6.dp),
               ) {
-                val barCount = buckets.size
+                val barCount = canvasBuckets.size
                 val slotW = size.width / barCount
                 val barW = slotW * 0.44f
                 val maxBarH = size.height * 0.86f
-                buckets.forEachIndexed { idx, (bucket, _) ->
+                canvasBuckets.forEachIndexed { idx, (bucket, _) ->
                   val mins = (stats.bucketMinutes[bucket] ?: 0).coerceAtLeast(0)
                   val frac = (mins.toFloat() / maxMin.toFloat()).coerceIn(0.06f, 1f)
                   val h = maxBarH * frac
@@ -468,7 +505,7 @@ fun AuraProfileScreen(
                   val top = size.height - h
                   val isPeak = stats.peakTimeBucket == bucket && mins > 0
                   drawRoundRect(
-                    color = if (isPeak) accent else accent.copy(alpha = 0.35f),
+                    color = if (isPeak) auraTint else auraTint.copy(alpha = 0.35f),
                     topLeft = Offset(left, top),
                     size = Size(barW, h),
                     cornerRadius = CornerRadius(10f, 10f),
@@ -534,13 +571,14 @@ fun AuraProfileScreen(
         if (stats.topArtists.isNotEmpty()) {
           GlassCard(
             fillColor = palette.cardFill,
-            borderColor = palette.border,
-            shape = RoundedCornerShape(24.dp),
+            borderBrush = palette.cardBorderBrush,
+            overlayBrush = palette.cardSheenBrush,
+            shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.Person, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Person, contentDescription = null, tint = auraTint, modifier = Modifier.size(20.dp))
                 Text(
                   text = strings.auraTopArtistsTitle,
                   style = MaterialTheme.typography.titleSmall,
@@ -578,13 +616,14 @@ fun AuraProfileScreen(
         if (stats.topTracks.isNotEmpty()) {
           GlassCard(
             fillColor = palette.cardFill,
-            borderColor = palette.border,
-            shape = RoundedCornerShape(24.dp),
+            borderBrush = palette.cardBorderBrush,
+            overlayBrush = palette.cardSheenBrush,
+            shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = auraTint, modifier = Modifier.size(20.dp))
                 Text(
                   text = strings.auraTopTracksTitle,
                   style = MaterialTheme.typography.titleSmall,
@@ -630,13 +669,14 @@ fun AuraProfileScreen(
         if (stats.recentSessions.isNotEmpty()) {
           GlassCard(
             fillColor = palette.cardFill,
-            borderColor = palette.border,
-            shape = RoundedCornerShape(24.dp),
+            borderBrush = palette.cardBorderBrush,
+            overlayBrush = palette.cardSheenBrush,
+            shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.History, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.History, contentDescription = null, tint = auraTint, modifier = Modifier.size(20.dp))
                 Text(
                   text = strings.auraRecentSessionsTitle,
                   style = MaterialTheme.typography.titleSmall,
@@ -686,7 +726,7 @@ fun AuraProfileScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                  Icon(Icons.AutoMirrored.Rounded.TrendingUp, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                   Text(
                     text = strings.auraEvolvingTitle,
                     style = MaterialTheme.typography.titleSmall,
@@ -873,15 +913,22 @@ fun AuraProfileScreen(
         GlassCard(
           fillColor = palette.cardFill,
           borderColor = Color(0xFFD9383A).copy(alpha = 0.45f),
-          shape = RoundedCornerShape(24.dp),
+          overlayBrush = palette.cardSheenBrush,
+          shape = RoundedCornerShape(20.dp),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = Color(0xFFD9383A), modifier = Modifier.size(24.dp))
+            SonvaSettingsIconBadge(
+              icon = Icons.Rounded.DeleteSweep,
+              accent = Color(0xFFD9383A),
+              boxSize = 42.dp,
+              iconSize = 20.dp,
+              cornerRadius = 13.dp,
+            )
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = strings.auraResetTitle,
@@ -897,7 +944,8 @@ fun AuraProfileScreen(
             }
             OutlinedButton(
               onClick = { showResetDialog = true },
-              border = BorderStroke(1.dp, Color(0xFFD9383A).copy(alpha = 0.7f)),
+              shape = SonvaActionPillShape,
+              border = BorderStroke(1.dp, Color(0xFFD9383A).copy(alpha = 0.65f)),
               contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
               modifier = Modifier
                 .heightIn(min = 48.dp)
@@ -908,16 +956,28 @@ fun AuraProfileScreen(
           }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(4.dp))
+      }
+        }
+
+        SnackbarHost(
+          hostState = snackbarHostState,
+          modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 640.dp)
+            .align(Alignment.CenterHorizontally),
+        ) { data ->
+          Snackbar(
+            snackbarData = data,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = palette.cardFill,
+            contentColor = palette.textPrimary,
+            actionColor = accent,
+            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+          )
+        }
       }
     }
-
-    SnackbarHost(
-      hostState = snackbarHostState,
-      modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .padding(bottom = 14.dp),
-    )
   }
 }
 
@@ -1031,7 +1091,8 @@ private fun AuraSuggestionCard(
 
   GlassCard(
     fillColor = palette.cardFill,
-    borderColor = accent.copy(alpha = 0.5f),
+    borderBrush = palette.auraBorderBrush,
+    overlayBrush = palette.auraSheenBrush,
     shape = RoundedCornerShape(20.dp),
     modifier = Modifier
       .fillMaxWidth()
@@ -1042,15 +1103,13 @@ private fun AuraSuggestionCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Box(
-          modifier = Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(accent.copy(alpha = 0.18f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.size(22.dp))
-        }
+        SonvaSettingsIconBadge(
+          icon = icon,
+          accent = SonvaAuraViolet,
+          boxSize = 40.dp,
+          iconSize = 20.dp,
+          cornerRadius = 12.dp,
+        )
         Column(modifier = Modifier.weight(1f)) {
           Text(
             text = title,

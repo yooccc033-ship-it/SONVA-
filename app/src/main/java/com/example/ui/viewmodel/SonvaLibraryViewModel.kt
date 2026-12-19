@@ -78,8 +78,27 @@ class SonvaLibraryViewModel(application: Application) : AndroidViewModel(applica
   @VisibleForTesting
   internal var audioScanOverrideForTesting: (suspend () -> List<AudioTrack>)? = null
 
-  val minAudioDurationSec: StateFlow<Int> = prefs.minAudioDurationSecFlow
+  private val _pendingMinAudioDurationSec = MutableStateFlow<Int?>(null)
+  private val persistedMinAudioDurationSec: StateFlow<Int> = prefs.minAudioDurationSecFlow
     .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+  val minAudioDurationSec: StateFlow<Int> = combine(
+    persistedMinAudioDurationSec,
+    _pendingMinAudioDurationSec,
+  ) { persisted, pending ->
+    pending ?: persisted
+  }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+  private val _optimisticExcludedAudioKeys = MutableStateFlow<Set<String>>(emptySet())
+  private val persistedExcludedAudioKeys: StateFlow<Set<String>> = prefs.excludedAudioKeysFlow
+    .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+  val excludedAudioKeys: StateFlow<Set<String>> = combine(
+    persistedExcludedAudioKeys,
+    _optimisticExcludedAudioKeys,
+  ) { persisted, optimistic ->
+    if (optimistic.isEmpty()) persisted else persisted + optimistic
+  }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
   val profileAvatarPath: StateFlow<String?> = prefs.profileAvatarPathFlow
     .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -98,12 +117,31 @@ class SonvaLibraryViewModel(application: Application) : AndroidViewModel(applica
   val audioTracks: StateFlow<List<AudioTrack>> = combine(
     _rawAudioTracks,
     minAudioDurationSec,
-  ) { tracks, minSec ->
-    if (minSec <= 0) tracks else tracks.filter { it.durationMs >= minSec * 1000L }
+    excludedAudioKeys,
+  ) { tracks, minSec, excluded ->
+    filterVisibleAudioTracks(tracks = tracks, minDurationSec = minSec, excludedKeys = excluded)
   }
     .flowOn(Dispatchers.Default)
     .distinctUntilChanged()
     .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+  val hiddenShortClipsCount: StateFlow<Int> = combine(
+    _rawAudioTracks,
+    minAudioDurationSec,
+    excludedAudioKeys,
+  ) { tracks, minSec, excluded ->
+    if (minSec <= 0) {
+      0
+    } else {
+      val minMs = minSec * 1000L
+      tracks.count { t ->
+        !isAudioTrackExcluded(t, excluded) && t.durationMs < minMs
+      }
+    }
+  }
+    .flowOn(Dispatchers.Default)
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
   private val _prepState = MutableStateFlow(LibraryPreparationState(isPreparing = true))
   val prepState: StateFlow<LibraryPreparationState> = _prepState.asStateFlow()
@@ -236,7 +274,7 @@ class SonvaLibraryViewModel(application: Application) : AndroidViewModel(applica
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val customPlaylists: StateFlow<List<PlaylistSummary>> = combine(
-    _rawAudioTracks,
+    audioTracks,
     customPlaylistsMap,
   ) { tracks, map ->
     if (map.isEmpty()) return@combine emptyList()
@@ -258,7 +296,7 @@ class SonvaLibraryViewModel(application: Application) : AndroidViewModel(applica
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val favoriteTracksState: StateFlow<List<AudioTrack>> = combine(
-    _rawAudioTracks,
+    audioTracks,
     favoriteIds,
   ) { tracks, favs ->
     computeFavoriteTracks(tracks, favs)
@@ -268,7 +306,7 @@ class SonvaLibraryViewModel(application: Application) : AndroidViewModel(applica
     .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
   val mostPlayedTracksState: StateFlow<List<AudioTrack>> = combine(
-    _rawAudioTracks,
+    audioTracks,
     playCounts,
   ) { tracks, counts ->
     computeMostPlayedTracks(tracks, counts)
@@ -278,7 +316,7 @@ class SonvaLibraryViewModel(application: Application) : AndroidViewModel(applica
     .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
   val recentlyPlayedTracksState: StateFlow<List<AudioTrack>> = combine(
-    _rawAudioTracks,
+    audioTracks,
     lastPlayedAt,
   ) { tracks, recent ->
     computeRecentlyPlayedTracks(tracks, recent)
@@ -626,9 +664,45 @@ class SonvaLibraryViewModel(application: Application) : AndroidViewModel(applica
   }
 
   fun setMinAudioDurationSec(seconds: Int) {
+    val clamped = seconds.coerceIn(0, 300)
+    _pendingMinAudioDurationSec.value = clamped
     viewModelScope.launch {
-      prefs.setMinAudioDurationSec(seconds)
+      prefs.setMinAudioDurationSec(clamped)
+      if (_pendingMinAudioDurationSec.value == clamped) {
+        _pendingMinAudioDurationSec.value = null
+      }
     }
+  }
+
+  fun excludeAudioTrackFromApp(track: AudioTrack) {
+    val keys = buildSet {
+      if (track.id.isNotBlank()) add(track.id)
+      if (track.uri.isNotBlank()) add(track.uri)
+    }
+    if (keys.isEmpty()) return
+    _optimisticExcludedAudioKeys.value = _optimisticExcludedAudioKeys.value + keys
+    MediaEngineHolder.removeTrackFromQueue(track.id, track.uri)
+    viewModelScope.launch {
+      prefs.excludeAudioTrackKeys(keys)
+      _optimisticExcludedAudioKeys.value = _optimisticExcludedAudioKeys.value - keys
+    }
+  }
+
+  fun onAudioTrackDeletedFromDevice(track: AudioTrack) {
+    _rawAudioTracks.value = _rawAudioTracks.value.filterNot {
+      (track.id.isNotBlank() && it.id == track.id) || (track.uri.isNotBlank() && it.uri == track.uri)
+    }
+    _optimisticExcludedAudioKeys.value = _optimisticExcludedAudioKeys.value - track.id - track.uri
+    MediaEngineHolder.removeTrackFromQueue(track.id, track.uri)
+    viewModelScope.launch {
+      prefs.removeAudioTrackReferences(track.id, track.uri)
+      triggerAudioOnlyScan(forceFullScan = true)
+    }
+  }
+
+  @VisibleForTesting
+  internal fun setRawAudioTracksForTesting(tracks: List<AudioTrack>) {
+    _rawAudioTracks.value = tracks
   }
 
   fun saveProfileAvatar(uri: Uri?) {
@@ -670,13 +744,13 @@ class SonvaLibraryViewModel(application: Application) : AndroidViewModel(applica
   }
 
   fun favoriteTracks(): List<AudioTrack> =
-    computeFavoriteTracks(_rawAudioTracks.value, favoriteIds.value)
+    computeFavoriteTracks(audioTracks.value, favoriteIds.value)
 
   fun mostPlayedTracks(): List<AudioTrack> =
-    computeMostPlayedTracks(_rawAudioTracks.value, playCounts.value)
+    computeMostPlayedTracks(audioTracks.value, playCounts.value)
 
   fun recentlyPlayedTracks(): List<AudioTrack> =
-    computeRecentlyPlayedTracks(_rawAudioTracks.value, lastPlayedAt.value)
+    computeRecentlyPlayedTracks(audioTracks.value, lastPlayedAt.value)
 
   fun createPlaylist(name: String) {
     val clean = name.trim()
@@ -757,6 +831,25 @@ class SonvaLibraryViewModel(application: Application) : AndroidViewModel(applica
   }
 
   companion object {
+    internal fun isAudioTrackExcluded(track: AudioTrack, excludedKeys: Set<String>): Boolean {
+      if (excludedKeys.isEmpty()) return false
+      return (track.id.isNotBlank() && track.id in excludedKeys) ||
+        (track.uri.isNotBlank() && track.uri in excludedKeys)
+    }
+
+    internal fun filterVisibleAudioTracks(
+      tracks: List<AudioTrack>,
+      minDurationSec: Int,
+      excludedKeys: Set<String>,
+    ): List<AudioTrack> {
+      if (tracks.isEmpty()) return tracks
+      if (minDurationSec <= 0 && excludedKeys.isEmpty()) return tracks
+      val minMs = if (minDurationSec > 0) minDurationSec * 1000L else 0L
+      return tracks.filter { track ->
+        !isAudioTrackExcluded(track, excludedKeys) && (minMs <= 0L || track.durationMs >= minMs)
+      }
+    }
+
     internal fun computeFavoriteTracks(
       tracks: List<AudioTrack>,
       favs: Set<String>,

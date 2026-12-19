@@ -60,6 +60,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -77,6 +78,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -96,8 +98,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -504,29 +509,171 @@ fun SonvaConcavePlayPauseButton(
   }
 }
 
+/**
+ * Exact concave glossy accent pill style derived from [SonvaConcavePlayPauseButton].
+ * Reused on active tabs in HomeScreen and Appearance & Language for unified tactile identity.
+ */
+@Composable
+fun rememberSonvaConcaveAccentContentTint(
+  accent: Color = MaterialTheme.colorScheme.primary,
+): Color = remember(accent) {
+  if (lerp(accent, Color.Black, 0.22f).luminance() > 0.54f) {
+    Color(0xFF0A0D14)
+  } else {
+    Color.White
+  }
+}
+
+@Composable
+fun Modifier.sonvaConcaveAccentPill(
+  shape: Shape = SonvaActionPillShape,
+  accent: Color = MaterialTheme.colorScheme.primary,
+): Modifier {
+  val grainShader = remember { createGrainImageShader(sizePx = 96, alpha = 12) }
+  return this
+    .clip(shape)
+    .drawWithCache {
+      val w = size.width.coerceAtLeast(1f)
+      val h = size.height.coerceAtLeast(1f)
+      val radius = minOf(w, h) / 2f
+      val outline = shape.createOutline(size, layoutDirection, this)
+      val cornerPx = when (outline) {
+        is androidx.compose.ui.graphics.Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
+        else -> radius
+      }
+      val cr = CornerRadius(cornerPx, cornerPx)
+
+      val bezelBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+          0.00f to lerp(accent, Color.Black, 0.48f),
+          0.52f to lerp(accent, Color.Black, 0.60f),
+          1.00f to lerp(accent, Color.Black, 0.44f),
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(w, h),
+      )
+      val dishBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+          0.00f to lerp(accent, Color.Black, 0.46f),
+          0.48f to lerp(accent, Color.Black, 0.22f),
+          0.82f to accent,
+          1.00f to lerp(accent, Color.White, 0.14f),
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(w, h),
+      )
+      val innerShadowBrush = Brush.radialGradient(
+        colorStops = arrayOf(
+          0.00f to Color.Transparent,
+          0.46f to Color.Transparent,
+          0.82f to Color.Black.copy(alpha = 0.28f),
+          1.00f to Color.Black.copy(alpha = 0.48f),
+        ),
+        center = Offset(w * 0.58f, h * 0.62f),
+        radius = maxOf(w, h) * 0.72f,
+      )
+      val bounceLightBrush = Brush.radialGradient(
+        colorStops = arrayOf(
+          0.00f to lerp(accent, Color.White, 0.34f).copy(alpha = 0.28f),
+          0.58f to lerp(accent, Color.White, 0.18f).copy(alpha = 0.10f),
+          1.00f to Color.Transparent,
+        ),
+        center = Offset(w * 0.72f, h * 0.78f),
+        radius = maxOf(w, h) * 0.65f,
+      )
+      val chamferBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+          0.00f to Color.White.copy(alpha = 0.52f),
+          0.35f to lerp(accent, Color.White, 0.38f).copy(alpha = 0.30f),
+          0.70f to Color.Black.copy(alpha = 0.36f),
+          1.00f to lerp(accent, Color.White, 0.20f).copy(alpha = 0.18f),
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(w, h),
+      )
+      val bezelInset = (minOf(w, h) * 0.045f).coerceIn(1.2.dp.toPx(), 2.6.dp.toPx())
+      val innerCorner = CornerRadius(
+        (cornerPx - bezelInset).coerceAtLeast(2f),
+        (cornerPx - bezelInset).coerceAtLeast(2f),
+      )
+      val chamferWidth = 1.dp.toPx()
+
+      onDrawBehind {
+        // 1. Darkened outer accent bezel
+        drawRoundRect(brush = bezelBrush, cornerRadius = cr)
+        // 2. Concave dynamic accent dish fill
+        val innerTopLeft = Offset(bezelInset, bezelInset)
+        val innerSize = Size(
+          (w - bezelInset * 2f).coerceAtLeast(1f),
+          (h - bezelInset * 2f).coerceAtLeast(1f),
+        )
+        drawRoundRect(
+          brush = dishBrush,
+          topLeft = innerTopLeft,
+          size = innerSize,
+          cornerRadius = innerCorner,
+        )
+        // 3. Recessed inner shadow
+        drawRoundRect(
+          brush = innerShadowBrush,
+          topLeft = innerTopLeft,
+          size = innerSize,
+          cornerRadius = innerCorner,
+        )
+        // 4. Specular bounce light (bottom-right)
+        drawRoundRect(
+          brush = bounceLightBrush,
+          topLeft = innerTopLeft,
+          size = innerSize,
+          cornerRadius = innerCorner,
+        )
+        // 5. Glossy chamfer highlight stroke
+        drawRoundRect(
+          brush = chamferBrush,
+          topLeft = innerTopLeft,
+          size = innerSize,
+          cornerRadius = innerCorner,
+          style = Stroke(width = chamferWidth),
+        )
+        // 6. Subtle matte grain
+        drawRoundRect(
+          brush = ShaderBrush(grainShader),
+          cornerRadius = cr,
+          blendMode = BlendMode.Overlay,
+        )
+      }
+    }
+}
+
 @Composable
 fun GlassCard(
   modifier: Modifier = Modifier,
   shape: Shape = MaterialTheme.shapes.medium,
   fillColor: Color? = null,
   borderColor: Color? = null,
+  borderBrush: Brush? = null,
+  overlayBrush: Brush? = null,
   onClick: (() -> Unit)? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val glass = LocalSonvaGlass.current
   val effectiveFill = fillColor ?: glass.cardFill
   val effectiveBorder = borderColor ?: glass.cardBorder
+  val stroke = if (borderBrush != null) BorderStroke(1.dp, borderBrush) else BorderStroke(1.dp, effectiveBorder)
   val clickMod = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
 
   Surface(
     modifier = clickMod,
     shape = shape,
     color = effectiveFill,
-    border = BorderStroke(1.dp, effectiveBorder),
+    border = stroke,
     tonalElevation = 0.dp,
     shadowElevation = 0.dp,
   ) {
-    Column(content = content)
+    Column(
+      modifier = if (overlayBrush != null) Modifier.background(overlayBrush) else Modifier,
+      content = content,
+    )
   }
 }
 
@@ -755,9 +902,9 @@ fun SonvaOuterGlassFrame(
   Surface(
     shape = shape,
     color = when (glass.themeMode) {
-      SonvaThemeMode.LIGHT -> Color(0xFFF1F3F7)
-      SonvaThemeMode.DARK -> Color(0xFF040405)
-      SonvaThemeMode.COLORFUL -> Color(0xFF0A0F1A).copy(alpha = 0.48f)
+      SonvaThemeMode.LIGHT -> Color(0xFFF1F3F7).copy(alpha = 0.86f)
+      SonvaThemeMode.DARK -> Color(0xFF0A0C10).copy(alpha = 0.42f)
+      SonvaThemeMode.COLORFUL -> Color(0xFF0A0F1A).copy(alpha = 0.30f)
     },
     border = BorderStroke(1.dp, glass.cardBorder),
     tonalElevation = 0.dp,
@@ -773,29 +920,48 @@ fun GlassAppBar(
   subtitle: String? = null,
   showBack: Boolean = false,
   onBackClick: () -> Unit = {},
+  bevelChrome: Boolean = false,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
   val glass = LocalSonvaGlass.current
   val accent = MaterialTheme.colorScheme.primary
+  val bevelStyle = if (bevelChrome) rememberSonvaBevelGlassStyle(glass) else null
+  val backFill = if (bevelChrome) sonvaActionPillFill(glass) else glass.cardFill
+  val backBorder = if (bevelStyle != null) {
+    BorderStroke(1.dp, bevelStyle.borderBrush)
+  } else {
+    BorderStroke(1.dp, glass.cardBorder)
+  }
+  val horizontalPadding = if (bevelChrome) 14.dp else 16.dp
+
   Row(
     modifier = modifier
       .fillMaxWidth()
       .statusBarsPadding()
-      .padding(horizontal = 16.dp, vertical = 10.dp),
+      .padding(horizontal = horizontalPadding, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (showBack) {
       Surface(
         shape = RoundedCornerShape(14.dp),
-        color = glass.cardFill,
-        border = BorderStroke(1.dp, glass.cardBorder),
+        color = backFill,
+        border = backBorder,
         tonalElevation = 0.dp,
         onClick = onBackClick,
         modifier = Modifier
           .size(48.dp)
           .testTag("appbar_back_button"),
       ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+          modifier = if (bevelStyle != null) {
+            Modifier
+              .fillMaxSize()
+              .background(bevelStyle.bevelBrush)
+          } else {
+            Modifier.fillMaxSize()
+          },
+          contentAlignment = Alignment.Center,
+        ) {
           Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
             contentDescription = stringResource(R.string.cd_back),
@@ -961,6 +1127,7 @@ fun SongActionsBottomSheet(
   onOpenEqualizer: () -> Unit,
   onOpenCutter: () -> Unit,
   onShare: () -> Unit,
+  onDeleteClick: (() -> Unit)? = null,
 ) {
   val glass = LocalSonvaGlass.current
   val strings = LocalSonvaStrings.current
@@ -996,8 +1163,10 @@ fun SongActionsBottomSheet(
     )
   }
 
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = when (glass.themeMode) {
       SonvaThemeMode.LIGHT -> Color(0xFFFDFEFF)
       SonvaThemeMode.DARK -> Color(0xFF0B0B0D)
@@ -1070,6 +1239,16 @@ fun SongActionsBottomSheet(
         testTag = "sheet_cutter_btn",
         onClick = { onDismiss(); onOpenCutter() },
       )
+      if (onDeleteClick != null) {
+        HorizontalDivider(color = glass.cardBorder.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 4.dp))
+        SheetActionRow(
+          icon = Icons.Rounded.DeleteOutline,
+          label = strings.pro.deleteSongAction,
+          tint = Color(0xFFFF6B6B),
+          testTag = "sheet_delete_btn",
+          onClick = { onDismiss(); onDeleteClick() },
+        )
+      }
     }
   }
 }

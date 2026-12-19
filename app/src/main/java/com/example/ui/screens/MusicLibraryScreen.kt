@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -49,7 +50,9 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -61,6 +64,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -113,8 +117,10 @@ import com.example.ui.components.SonvaLrcBadge
 import com.example.ui.components.SonvaPlayShuffleButtons
 import com.example.ui.components.formatDurationMs
 import com.example.ui.components.hasLyricsForTrack
+import com.example.ui.components.rememberSonvaConcaveAccentContentTint
 import com.example.ui.components.shareAudioTrack
 import com.example.ui.components.sonvaActionPillFill
+import com.example.ui.components.sonvaConcaveAccentPill
 import com.example.ui.i18n.LocalSonvaStrings
 import com.example.ui.theme.LocalSonvaGlass
 import com.example.ui.viewmodel.CustomOrderCommitResult
@@ -169,6 +175,8 @@ fun MusicLibraryScreen(
   onDismissAuraSuggestion: (String, String) -> Unit = { _, _ -> },
   onOpenAuraProfile: () -> Unit = {},
   lyricsAvailableIds: Set<String> = emptySet(),
+  onExcludeTrackFromApp: ((AudioTrack) -> Unit)? = null,
+  onDeleteTrackFromDevice: ((AudioTrack) -> Unit)? = null,
 ) {
   val strings = LocalSonvaStrings.current
   val glass = LocalSonvaGlass.current
@@ -183,6 +191,7 @@ fun MusicLibraryScreen(
 
   var actionTrack by remember { mutableStateOf<AudioTrack?>(null) }
   var actionTrackIndex by remember { mutableIntStateOf(0) }
+  var deleteDialogTrack by remember { mutableStateOf<AudioTrack?>(null) }
   var pendingPlaylistTrackIds by remember { mutableStateOf<List<String>?>(null) }
   var showCreatePlaylist by remember { mutableStateOf(false) }
   var renamingPlaylist by remember { mutableStateOf<String?>(null) }
@@ -223,6 +232,30 @@ fun MusicLibraryScreen(
       onOpenEqualizer = onOpenEqualizer,
       onOpenCutter = { onOpenCutter(selected.id) },
       onShare = { shareAudioTrack(context, selected, strings.shareFailedMsg) },
+      onDeleteClick = if (activeSubTab == 0 && (onExcludeTrackFromApp != null || onDeleteTrackFromDevice != null)) {
+        { deleteDialogTrack = selected }
+      } else {
+        null
+      },
+    )
+  }
+
+  deleteDialogTrack?.let { target ->
+    DeleteSongChoiceDialog(
+      track = target,
+      onDismiss = { deleteDialogTrack = null },
+      onDeleteFromApp = onExcludeTrackFromApp?.let { cb ->
+        {
+          deleteDialogTrack = null
+          cb(target)
+        }
+      },
+      onDeleteFromDevice = onDeleteTrackFromDevice?.let { cb ->
+        {
+          deleteDialogTrack = null
+          cb(target)
+        }
+      },
     )
   }
 
@@ -283,6 +316,7 @@ fun MusicLibraryScreen(
             .padding(4.dp),
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+          val activeTabContentTint = rememberSonvaConcaveAccentContentTint(accent)
           listOf(
             Triple(0, strings.allTracks, "tab_all_tracks"),
             Triple(1, strings.artists, "tab_artists"),
@@ -293,8 +327,13 @@ fun MusicLibraryScreen(
               modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 40.dp)
-                .clip(RoundedCornerShape(50))
-                .background(if (selected) accent else Color.Transparent)
+                .then(
+                  if (selected) {
+                    Modifier.sonvaConcaveAccentPill(shape = RoundedCornerShape(50), accent = accent)
+                  } else {
+                    Modifier.clip(RoundedCornerShape(50))
+                  }
+                )
                 .clickable { internalSubTab = idx }
                 .padding(horizontal = 6.dp, vertical = 8.dp)
                 .testTag(tag),
@@ -304,7 +343,7 @@ fun MusicLibraryScreen(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) Color.White else glass.textSecondary,
+                color = if (selected) activeTabContentTint else glass.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -1423,4 +1462,141 @@ internal fun findMiddleVisibleTrackId(
     }
   }
   return bestId
+}
+
+@Composable
+private fun DeleteSongChoiceDialog(
+  track: AudioTrack,
+  onDismiss: () -> Unit,
+  onDeleteFromApp: (() -> Unit)?,
+  onDeleteFromDevice: (() -> Unit)?,
+) {
+  val strings = LocalSonvaStrings.current
+  val glass = LocalSonvaGlass.current
+  val accent = MaterialTheme.colorScheme.primary
+  val dangerColor = Color(0xFFFF6B6B)
+  val dialogBg = when (glass.themeMode) {
+    SonvaThemeMode.LIGHT -> Color(0xFFF8FAFC)
+    SonvaThemeMode.DARK -> Color(0xFF14171E)
+    SonvaThemeMode.COLORFUL -> Color(0xFF131B2E)
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    shape = RoundedCornerShape(26.dp),
+    containerColor = dialogBg,
+    titleContentColor = glass.textPrimary,
+    textContentColor = glass.textSecondary,
+    modifier = Modifier.testTag("delete_song_dialog"),
+    title = {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+          text = strings.pro.deleteSongDialogTitle,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+        )
+        Text(
+          text = "${track.displayTitle} • ${track.displayArtist}",
+          style = MaterialTheme.typography.bodySmall,
+          color = glass.textMuted,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (onDeleteFromApp != null) {
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = accent.copy(alpha = if (glass.isLight) 0.10f else 0.14f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.34f)),
+            onClick = onDeleteFromApp,
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 60.dp)
+              .testTag("delete_song_from_app_btn"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.VisibilityOff,
+                contentDescription = strings.pro.deleteSongFromAppTitle,
+                tint = accent,
+                modifier = Modifier.size(22.dp),
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = strings.pro.deleteSongFromAppTitle,
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = glass.textPrimary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                  text = strings.pro.deleteSongFromAppDesc,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = glass.textSecondary,
+                )
+              }
+            }
+          }
+        }
+
+        if (onDeleteFromDevice != null) {
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = dangerColor.copy(alpha = if (glass.isLight) 0.09f else 0.13f),
+            border = BorderStroke(1.dp, dangerColor.copy(alpha = 0.36f)),
+            onClick = onDeleteFromDevice,
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 60.dp)
+              .testTag("delete_song_from_device_btn"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DeleteForever,
+                contentDescription = strings.pro.deleteSongFromDeviceTitle,
+                tint = dangerColor,
+                modifier = Modifier.size(22.dp),
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = strings.pro.deleteSongFromDeviceTitle,
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = dangerColor,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                  text = strings.pro.deleteSongFromDeviceDesc,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = glass.textSecondary,
+                )
+              }
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {},
+    dismissButton = {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier
+          .heightIn(min = 48.dp)
+          .testTag("delete_song_cancel_btn"),
+      ) {
+        Text(strings.cancel, color = glass.textSecondary, fontWeight = FontWeight.SemiBold)
+      }
+    },
+  )
 }

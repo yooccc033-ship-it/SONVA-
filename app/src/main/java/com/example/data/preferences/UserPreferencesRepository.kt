@@ -412,6 +412,10 @@ class UserPreferencesRepository private constructor(
     (prefs[UserPrefKeys.MIN_AUDIO_DURATION_SEC] ?: 0).coerceAtLeast(0)
   }
 
+  val excludedAudioKeysFlow: Flow<Set<String>> = safeData.map { prefs ->
+    prefs[UserPrefKeys.EXCLUDED_AUDIO_IDS] ?: emptySet()
+  }
+
   val playbackBehaviorFlow: Flow<PlaybackBehaviorSettings> = safeData.map { prefs ->
     PlaybackBehaviorSettings(
       pauseOnHeadsetDisconnect = prefs[UserPrefKeys.PAUSE_ON_HEADSET_DISCONNECT] ?: true,
@@ -1102,6 +1106,47 @@ class UserPreferencesRepository private constructor(
     }
   }
 
+  suspend fun excludeAudioTrackKeys(keys: Set<String>) {
+    val clean = keys.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    if (clean.isEmpty()) return
+    dataStore.edit { prefs ->
+      val current = (prefs[UserPrefKeys.EXCLUDED_AUDIO_IDS] ?: emptySet()).toMutableSet()
+      current.addAll(clean)
+      prefs[UserPrefKeys.EXCLUDED_AUDIO_IDS] = current
+    }
+  }
+
+  suspend fun removeAudioTrackReferences(trackId: String, trackUri: String) {
+    val cleanId = trackId.trim()
+    val cleanUri = trackUri.trim()
+    dataStore.edit { prefs ->
+      if (cleanId.isNotEmpty() || cleanUri.isNotEmpty()) {
+        prefs[UserPrefKeys.EXCLUDED_AUDIO_IDS]?.let { existing ->
+          val updated = existing.filterTo(mutableSetOf()) { it != cleanId && it != cleanUri }
+          if (updated.size != existing.size) prefs[UserPrefKeys.EXCLUDED_AUDIO_IDS] = updated
+        }
+      }
+      if (cleanId.isNotEmpty()) {
+        val favs = resolveFavoriteIds(prefs)
+        if (cleanId in favs) {
+          prefs[UserPrefKeys.FAVORITE_IDS] = favs - cleanId
+        }
+        val playlistNames = decodeJsonStringList(prefs[UserPrefKeys.CUSTOM_PLAYLIST_NAMES])
+        playlistNames.forEach { name ->
+          val plKey = stringPreferencesKey("playlist_tracks_$name")
+          val ids = decodeJsonStringList(prefs[plKey])
+          if (cleanId in ids) {
+            prefs[plKey] = JSONArray(ids.filter { it != cleanId }).toString()
+          }
+        }
+        val order = decodeJsonStringList(prefs[UserPrefKeys.ALL_TRACKS_ORDER])
+        if (cleanId in order) {
+          prefs[UserPrefKeys.ALL_TRACKS_ORDER] = JSONArray(order.filter { it != cleanId }).toString()
+        }
+      }
+    }
+  }
+
   suspend fun savePlaybackBehavior(settings: PlaybackBehaviorSettings) {
     dataStore.edit { prefs ->
       prefs[UserPrefKeys.PAUSE_ON_HEADSET_DISCONNECT] = settings.pauseOnHeadsetDisconnect
@@ -1171,6 +1216,7 @@ class UserPreferencesRepository private constructor(
         NotificationToneOption.fromKey(prefs[UserPrefKeys.NEW_SONG_NOTIF_TONE_KEY]).key,
       )
       put("minAudioDurationSec", (prefs[UserPrefKeys.MIN_AUDIO_DURATION_SEC] ?: 0).coerceAtLeast(0))
+      put("excludedAudioIds", JSONArray((prefs[UserPrefKeys.EXCLUDED_AUDIO_IDS] ?: emptySet()).toList()))
       put(
         "playbackBehavior",
         JSONObject().apply {
@@ -1276,6 +1322,14 @@ class UserPreferencesRepository private constructor(
       }
       if (root.has("minAudioDurationSec")) {
         prefs[UserPrefKeys.MIN_AUDIO_DURATION_SEC] = root.optInt("minAudioDurationSec", 0).coerceIn(0, 300)
+      }
+      root.optJSONArray("excludedAudioIds")?.let { arr ->
+        val excluded = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+          val v = arr.optString(i, "").trim()
+          if (v.isNotEmpty()) excluded.add(v)
+        }
+        prefs[UserPrefKeys.EXCLUDED_AUDIO_IDS] = excluded
       }
       root.optJSONObject("playbackBehavior")?.let { pb ->
         prefs[UserPrefKeys.PAUSE_ON_HEADSET_DISCONNECT] = pb.optBoolean("pauseOnHeadsetDisconnect", true)

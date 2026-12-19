@@ -321,6 +321,7 @@ object UserPrefKeys {
   // Settings Pro Preferences
   val PROFILE_AVATAR_PATH = stringPreferencesKey("profile_avatar_path_v1")
   val MIN_AUDIO_DURATION_SEC = androidx.datastore.preferences.core.intPreferencesKey("min_audio_duration_sec_v1")
+  val EXCLUDED_AUDIO_IDS = androidx.datastore.preferences.core.stringSetPreferencesKey("excluded_audio_ids_v1")
   val PAUSE_ON_HEADSET_DISCONNECT = booleanPreferencesKey("pause_on_headset_disconnect_v1")
   val REMEMBER_PLAYBACK_POSITION = booleanPreferencesKey("remember_playback_position_v1")
   val DEFAULT_VIDEO_RESIZE_MODE = androidx.datastore.preferences.core.intPreferencesKey("default_video_resize_mode_v1")
